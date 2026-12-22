@@ -23,26 +23,58 @@ function mockServer() {
   }
 }
 
-test('legacy migration is opt-in and retains the old snapshot', async () => {
+async function withDocument(storage, server) {
+  const lib = createLibrary(storage, server, 'first')
+  await lib.sync()
+  lib.updateDocs(() => [create(true)])
+  await lib.sync()
+  return lib
+}
+
+test('signed-in accounts cannot inherit anonymous snapshots', async () => {
   const old = JSON.stringify({ docs: [create(true)] })
-  const storage = memory({'jianye.library.v1': old})
+  const storage = memory({'jianye.library.v1': old, 'jianye.library.v2': old})
   const server = mockServer()
-  const lib = createLibrary(storage, server)
+  const lib = createLibrary(storage, server, 'first')
   await lib.sync()
   assert.equal(server.rows.size, 0)
-  await lib.migrate()
-  assert.equal(server.rows.size, 1)
+  assert.equal(lib.snapshot().docs.length, 0)
   assert.equal(storage.getItem('jianye.library.v1'), old)
-  const fresh = createLibrary(memory(), server)
-  await fresh.sync()
-  assert.equal(fresh.snapshot().docs[0].basic.name, '林知夏')
+  assert.equal(storage.getItem('jianye.library.v2'), old)
+})
+
+test('only pending drafts are kept and they cannot switch accounts', async () => {
+  const storage = memory()
+  const a = await withDocument(storage, mockServer())
+  assert.equal(JSON.parse(storage.getItem('jianye.drafts.v3.first')).docs.length, 0)
+  a.updateDocs(([doc])=>[{...doc, title:'私有草稿'}])
+  a.dispose()
+  const b = createLibrary(storage, mockServer(), 'second')
+  await b.sync()
+  assert.equal(b.snapshot().docs.length, 0)
+  assert.equal(createLibrary(storage, mockServer(), 'first').snapshot().docs[0].title,'私有草稿')
+})
+
+test('a rejected session stops queued writes instead of treating it as offline', async () => {
+  const server = mockServer()
+  let expired = 0
+  let attempts = 0
+  const lib = createLibrary(memory(), server, 'user', ()=>expired++)
+  server.save = async () => {
+    attempts++
+    throw Object.assign(new Error(), {status:403})
+  }
+  lib.updateDocs(()=>[create()])
+  await lib.sync()
+  await lib.sync()
+  assert.equal(expired, 1)
+  assert.equal(attempts, 1)
 })
 
 test('offline changes including trash are retried on restart', async () => {
   const storage = memory()
   const server = mockServer()
-  const lib = createLibrary(storage, server)
-  await lib.sync()
+  const lib = await withDocument(storage, server)
   lib.updateDocs(([doc]) => [{ ...doc, trash: true }])
   const save = server.save
   server.save = async () => { throw new Error('offline') }
@@ -50,7 +82,7 @@ test('offline changes including trash are retried on restart', async () => {
   assert.equal(lib.snapshot().pending.length, 1)
   lib.dispose()
   server.save = save
-  const fresh = createLibrary(storage, server)
+  const fresh = createLibrary(storage, server, 'first')
   await fresh.sync()
   const [row] = server.rows.values()
   assert.equal(row.document.trash, true)
@@ -59,8 +91,7 @@ test('offline changes including trash are retried on restart', async () => {
 
 test('editing during a save queues the latest revision', async () => {
   const server = mockServer()
-  const lib = createLibrary(memory(), server)
-  await lib.sync()
+  const lib = await withDocument(memory(), server)
   const save = server.save
   server.save = (doc, rev) => {
     if (rev === 1) lib.updateDocs(([d]) => [{...d, title:'最后修改'}])
@@ -75,8 +106,7 @@ test('editing during a save queues the latest revision', async () => {
 
 test('a stale writer creates a separate copy, preserving both revisions', async () => {
   const server = mockServer()
-  const lib = createLibrary(memory(), server)
-  await lib.sync()
+  const lib = await withDocument(memory(), server)
   const [local] = lib.snapshot().docs
   await server.save({...local, note:'远端'}, 1)
   lib.updateDocs(() => [{...local, note:'本地'}])
@@ -89,8 +119,7 @@ test('a stale writer creates a separate copy, preserving both revisions', async 
 
 test('an invalid document cannot block later saves', async () => {
   const server = mockServer()
-  const lib = createLibrary(memory(), server)
-  await lib.sync()
+  const lib = await withDocument(memory(), server)
   const save = server.save
   server.save = (doc, rev) => {
     if (doc.note === 'oversized') throw Object.assign(new Error(), {status: 413})

@@ -5,7 +5,7 @@
 | 路径 | 技术 | 职责 |
 | --- | --- | --- |
 | `frontend/` | React 19、Vite 7 | 简历管理、内容编辑、导入导出、A4 排版、离线重试 |
-| `backend/` | Java 21、Spring Boot 4.1.4、Spring JDBC、Flyway | REST API、输入校验、工作区隔离、并发写入控制 |
+| `backend/` | Java 21、Spring Boot 4.1.4、Spring Security、Spring JDBC、Flyway | 注册登录、简历归属校验、并发写入控制 |
 | `compose.yaml` | MySQL 8.4、Redis 7.4 | 可选的本地开发依赖，端口只绑定回环地址 |
 
 目前没有跨服务调用、服务发现或集中配置需求。先维护一个可独立部署的后端。等有多个独立服务和明确的治理需求后，再按需选用 [Spring Cloud](https://spring.io/projects/spring-cloud/) 的组件。
@@ -53,29 +53,43 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-打开 [简页](http://127.0.0.1:5173/)。空工作区首次进入会显示虚构示例，证件照由 AI 生成。可从「我的简历」新建、搜索、复制、备注和恢复简历。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
+打开 [简页](http://127.0.0.1:5173/)。点击「注册账号」，输入邮箱和 10 至 128 位密码，注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角的头像菜单可查看邮箱和退出登录。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
+
+## 旧版升级
+
+1. 升级前备份数据库，确认旧版简历已同步。仅存在浏览器里的资料请先用旧版逐份导出 JSON。新版本保留旧的 `jianye.library.v1` 和 `jianye.library.v2` 数据，登录时不会读取或上传这些共享缓存。
+2. 停止旧版后端再启动新版。Flyway V2 将原简历表保留为 `legacy_resumes`，新建账号表和带归属约束的简历表。旧后端与新版表结构不兼容。
+3. 使用原浏览器和原站点登录。保留原匿名 Cookie 且存在可迁入的简历时，头像菜单会显示「迁入旧版简历」。请确保匿名工作区的所有简历都属于本人，包括回收站里的内容。确认后整个工作区一次性迁入当前账号，不可再次领取。公用设备上请勿领取他人的资料。
+4. 如果匿名 Cookie 已丢失，可从「我的简历」导入之前保存的 JSON。登录后在其他设备上用同一账号访问同一个后端，即可读取已同步的简历。
 
 ## 数据与接口
 
-目前用 HttpOnly、SameSite=Strict 的 Cookie 标识浏览器工作区，有效期一年。首次请求列表时分配，详情与保存请求需携带同一 Cookie。不同浏览器没有账号互通能力。此版本用于本机开发，开放公网前需补充正式身份认证、权限管理、请求大小限制和 HTTPS。独立部署前端时将同源 `/api` 反向代理到后端。
+Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。登录邮箱不区分大小写，当前没有接入邮箱验证和找回密码。
+
+前端与后端通过同源 `/api` 通信。调用写接口前，先请求会话接口，保留 Cookie 并将返回的 `csrfToken` 放在 `X-CSRF-TOKEN` 请求头中。登录和退出会改变会话，后续写请求前需重新获取。前端还带上 `X-Jianye-Account` 校验旧标签页是否已切换账号，服务端只从当前认证身份获取简历所有者。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/resumes` | 返回当前工作区的 `[{id, revision}]`，含回收站 |
-| GET | `/api/resumes/{id}` | 返回 `{revision, document}`，不存在或不属于当前工作区返回 404 |
+| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount}`，未登录时 `user` 为空 |
+| POST | `/api/auth/register` | JSON 提交 `{email, password}`，成功 201，邮箱重复 409 |
+| POST | `/api/auth/login` | 表单提交 `email` 和 `password`，成功 204，失败 401 |
+| POST | `/api/auth/logout` | 注销会话，成功 204 |
+| POST | `/api/auth/legacy` | 凭原匿名工作区 Cookie 迁入当前账号，返回 `{count}` |
+| GET | `/api/resumes` | 返回当前用户的 `[{id, revision}]`，含回收站 |
+| GET | `/api/resumes/{id}` | 返回 `{revision, document}`，不存在或不属于当前用户返回 404 |
 | PUT | `/api/resumes/{id}` | 请求体为 `{baseRevision, document}`。新建传 0，更新传上次版本，成功返回 `{revision}` |
 
 - 简历 ID 使用 UUID。文档含 `id`、`title`、`note`、`basic`、`sections`、`style`、`updated` 和 `trash`。示例见 [数据模型](frontend/src/data.js)。回收站切换 `trash`，不物理删除。服务端序列化后的单份文档上限为 2,000,000 字节。
-- MySQL 保存完整 JSON，按工作区、简历 ID 和版本条件更新。重复发送相同内容可安全重试。不同内容版本冲突返回 409，前端另存冲突副本。Redis 缓存详情，按工作区、简历 ID 和版本区分。新版本不再读取旧缓存，旧键到期失效。Redis 失败时回源 MySQL。
-- 浏览器保存离线副本，编辑停顿 550 毫秒后自动保存。网络错误会定时重试，也可以点击页面提示立即重试。浏览器存储有容量限制，建议定期导出备份。
-- 旧版数据保留在 `jianye.library.v1`。用原来的浏览器和地址打开，确认后端地址可信后，点击「同步到后端」迁移当前简历库（含回收站）。新版本使用 `jianye.library.v2`。换域名或端口后看不到旧数据时，可在原地址导出 JSON 再导入。
+- MySQL 保存完整 JSON，按用户、简历 ID 和版本条件更新。重复发送相同内容可安全重试。不同内容版本冲突返回 409，前端另存冲突副本。读取详情先校验用户归属，再按用户、简历 ID 和版本读取 Redis。Redis 不可用时回源 MySQL。
+- 编辑停顿 550 毫秒后自动保存，网络错误定时重试。只有未同步的简历内容会暂存在当前标签页的 `sessionStorage`，按账号分开。登录失效时停止上传，保留标签页并重新登录原账号可以继续同步。关闭标签页前请确认已同步或下载备份。
+- 本地开发使用单实例会话。部署前请配置 HTTPS、Secure Cookie、同源 API 代理、请求大小和认证频率限制。多实例环境需支持共享会话或会话保持。
 
 ## 编辑与导出
 
 - 点击预览里的段落定位编辑表单，拖动模块手柄排序。切换模板保留内容。
 - 支持从 DOCX、文字版 PDF 和 UTF-8 TXT 提取文字。导入后请核对分段与联系方式，暂不支持扫描件 OCR 或还原原始版式。
 - 点击「导出 PDF」后在浏览器打印窗口选择「另存为 PDF」，使用 A4 纸张、100% 缩放，关闭页眉和页脚。如缺少颜色，请开启背景图形。
-- 清理浏览器数据前请逐份下载 JSON 备份。清除 Cookie 和本地存储后将无法访问原工作区。备份含完整个人信息，请妥善保管。
+- 可在「我的简历」中逐份下载 JSON 备份。备份含完整个人信息，请妥善保管。
 
 ## 测试与打包
 
@@ -87,4 +101,4 @@ mvn -f backend/pom.xml package
 
 前端产物在 `frontend/dist/`，后端可执行 JAR 在 `backend/target/`。后端测试默认使用 H2 的 MySQL 兼容模式和随机 HTTP 端口，无需外部数据库。
 
-真实联调时请先将后端连接到独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本会创建两个临时工作区和示例数据，验证新建、保存、回收站、恢复、读回和工作区隔离，不使用浏览器已有的 Cookie。
+真实联调时请先将后端连接到独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本会创建两个随机测试账号和示例数据，验证注册、登录、读写、回收站、退出、重新登录及跨账号访问拒绝。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。

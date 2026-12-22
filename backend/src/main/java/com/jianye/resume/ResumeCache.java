@@ -23,9 +23,9 @@ class ResumeCache {
     }
 
     // Only use a revision already verified by MySQL. Old revisions expire independently.
-    Optional<String> read(UUID workspace, UUID id, long revision, Supplier<Optional<String>> load) {
+    Optional<String> read(UUID owner, UUID id, long revision, Supplier<Optional<String>> load) {
         if (ttl.isZero()) return load.get();
-        String key = "jianye:resume:v1:" + workspace + ":" + id + ":" + revision;
+        String key = "jianye:resume:v2:" + owner + ":" + id + ":" + revision;
         try {
             String cached = redis.opsForValue().get(key);
             if (cached != null) return Optional.of(cached);

@@ -4,18 +4,13 @@ import {FolderOpen,ChevronRight,PenLine,CloudCheck,Undo2,Redo2,Eye,Download,File
 import {Content,Templates,Styles,Btn} from './Editor'
 import {Library} from './Library'
 import {Paper,width} from './Paper'
-import {createLibrary} from './resumes'
+import {AccountGate,AccountMenu} from './Account'
 import './style.css'
 import './paper.css'
+import './account.css'
 
-const store=createLibrary({
-  getItem:key=>localStorage.getItem(key),
-  setItem:(key,value)=>localStorage.setItem(key,value)
-})
-window.addEventListener('online',store.sync)
-
-function App(){
-  const {docs,status,localSaved,migration,conflict}=useSyncExternalStore(store.subscribe,store.snapshot)
+function App({store,session,endSession}){
+  const {docs,status,localSaved,conflict}=useSyncExternalStore(store.subscribe,store.snapshot)
   const setDocs=store.updateDocs
   const [current,setCurrent]=useState(()=>store.snapshot().current??docs.find(d=>!d.trash)?.id)
   const doc=docs.find(d=>d.id===current&&!d.trash)
@@ -101,10 +96,9 @@ function App(){
   }
   const update=patch=>change({style:{...doc.style,...patch}})
   const syncStatus=<div className={'sync-status '+(status==='已同步'?'synced':'')} role="status">
-    {migration?<button onClick={store.migrate}><HardDrive size={15}/>旧版简历仅在本机 · 同步到后端</button>:
-      <button disabled={!status.includes('重试')&&!status.includes('异常')} onClick={store.sync}>
-        {status==='已同步'?<CloudCheck size={15}/>:<HardDrive size={15}/>}{status}
-      </button>}
+    <button disabled={!status.includes('重试')&&!status.includes('异常')} onClick={store.sync}>
+      {status==='已同步'?<CloudCheck size={15}/>:<HardDrive size={15}/>}{status}
+    </button>
   </div>
   return <>
     <header className="top">
@@ -129,6 +123,7 @@ function App(){
       </>}
       {(library||!doc)&&<><span className="space"/>{syncStatus}</>}
       {library&&doc&&<button className="outline" onClick={()=>setLibrary(false)}>返回编辑</button>}
+      <AccountMenu {...{session,store,endSession,notify}}/>
     </header>
     {!localSaved&&<div className="warning">浏览器无法保存离线副本，请检查存储空间并下载 JSON 备份。</div>}
     {conflict&&<div className="toast">其他窗口已修改简历，本次编辑已保留为冲突副本。<button onClick={()=>{store.acknowledge();setLibrary(true)}}>查看简历</button></div>}
@@ -164,11 +159,10 @@ function App(){
       <div className="row"><h2>使用帮助</h2><Btn icon={X} label="关闭" onClick={()=>setHelp(false)}/></div>
       <h3>编辑与排版</h3><p>从「我的简历」新建空白简历，或直接改写示例。点击预览中的段落可定位表单。拖动六点手柄调整模块顺序，点击眼睛隐藏模块。空模块自动略过。</p>
       <h3>导出 PDF</h3><p>点击「导出 PDF」，在打印窗口选择「另存为 PDF」，纸张选 A4，缩放选 100%，关闭页眉页脚。若颜色缺失，请开启背景图形。</p>
-      <h3><HardDrive size={16}/> 保存与备份</h3><p>简历自动同步到后端，断线时暂存在浏览器。旧版数据需点击「同步到后端」。当前使用浏览器 Cookie 识别工作区，清除网站数据前请在「我的简历」中下载 JSON 备份。</p>
+      <h3><HardDrive size={16}/> 保存与备份</h3><p>简历自动保存到当前账号。未同步的修改仅暂存在此标签页，请在关闭前确认已同步。可在「我的简历」中下载 JSON 备份。</p>
     </div></div>}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </>
 }
 const root=createRoot(document.getElementById('root'))
-root.render(<div className="empty">正在打开简历…</div>)
-store.sync().then(()=>root.render(<App/>))
+root.render(<AccountGate editor={App}/>)

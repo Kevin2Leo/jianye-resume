@@ -1,73 +1,51 @@
-import { create, uid } from './data.js'
-
-const storageKey = 'jianye.library.v2'
-const legacyKey = 'jianye.library.v1'
-
-async function request(path = '', data) {
-  const response = await fetch('/api/resumes' + path, {
-    method: data ? 'PUT' : 'GET',
-    headers: data ? { 'Content-Type': 'application/json' } : {},
-    body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(8000)
-  })
-  if (!response.ok) throw Object.assign(new Error('保存服务返回错误'), { status: response.status })
-  return response.json()
-}
-
-export const api = {
-  list: () => request(),
-  read: id => request('/' + id),
-  save: (document, baseRevision) => request('/' + document.id, {
-    document: { ...document, trash: !!document.trash }, baseRevision
-  })
-}
-
-export function readLibrary(storage) {
-  const local = storage.getItem(storageKey)
-  if (local) return JSON.parse(local)
-  const legacy = storage.getItem(legacyKey)
-  if (legacy) {
-    const { docs, current, library } = JSON.parse(legacy)
-    return { docs, current, library, migration: true, revisions: {}, pending: docs.map(d => d.id) }
-  }
-  return { docs: [], revisions: {}, pending: [] }
-}
+import { uid } from './data.js'
 
 // The server index is authoritative for clean documents. Unsaved edits are never
 // replaced by a fetch, including edits made while that fetch was in flight.
-export function createLibrary(storage, server = api) {
-  let state
+export function createLibrary(storage, server, accountId, onUnauthorized) {
+  if (!accountId) throw new Error('需要登录')
+  const storageKey = 'jianye.drafts.v3.' + accountId
+  let state = { docs: [], revisions: {}, pending: [] }
   let writable = true
   try {
-    state = readLibrary(storage)
+    const local = JSON.parse(storage.getItem(storageKey) || 'null')
+    if (local?.accountId === accountId) state = local
   } catch {
     // Leave an unreadable snapshot untouched so it can still be recovered.
     writable = false
-    state = { docs: [], revisions: {}, pending: [] }
   }
-  let running = false
+  let running
+  let disposed = false
   let connected = false
   let timer
   const listeners = new Set()
   let snapshot = { ...state, status: '正在连接', localSaved: true }
 
   function publish(status) {
+    if (disposed) return
     let localSaved = writable
     if (writable) {
-      try { storage.setItem(storageKey, JSON.stringify(state)) } catch { localSaved = false }
+      // Keep only pending edits in the current tab. Always reload saved documents
+      // from the authenticated API, never from the old shared anonymous snapshot.
+      const docs = state.docs.filter(d => state.pending.includes(d.id))
+      const revisions = Object.fromEntries(docs.map(d => [d.id, state.revisions[d.id] || 0]))
+      try {
+        storage.setItem(storageKey, JSON.stringify({ ...state, accountId, docs, revisions }))
+      } catch { localSaved = false }
     }
     snapshot = { ...state, status, localSaved }
     listeners.forEach(fn => fn())
   }
 
   function updateDocs(transform) {
+    if (disposed) return
     const previous = state.docs
     const docs = transform(previous)
     const dirty = docs.filter(d => !previous.includes(d)).map(d => d.id)
     state = { ...state, docs, pending: [...new Set([...state.pending, ...dirty])] }
-    publish(state.migration ? '仅保存在本机' : '正在保存')
+    publish('正在保存')
     clearTimeout(timer)
-    if (!state.migration) timer = setTimeout(sync, 550)
+    timer = setTimeout(sync, 550)
   }
 
   async function refresh() {
@@ -84,35 +62,24 @@ export function createLibrary(storage, server = api) {
       docs.set(document.id, document)
       revisions[document.id] = revision
     }
-    // A cleared workspace cookie or an empty replacement database can lose the index.
-    const ids = new Set(index.map(entry => entry.id))
-    for (const id of docs.keys()) {
-      if (!ids.has(id)) {
-        revisions[id] = 0
-        pending.add(id)
-      }
-    }
     state = { ...state, docs: [...docs.values()], revisions, pending: [...pending] }
     connected = true
   }
 
-  function seed() {
-    if (state.docs.length) return
-    const sample = create(true)
-    state = { ...state, docs: [sample], current: sample.id, pending: [sample.id] }
+  function sync() {
+    clearTimeout(timer)
+    if (disposed) return
+    running ??= synchronize().finally(() => { running = null })
+    return running
   }
 
-  async function sync() {
-    clearTimeout(timer)
-    if (running) return
-    if (state.migration) return publish('仅保存在本机')
-    running = true
+  async function synchronize() {
     publish('正在同步')
     try {
       if (!connected) await refresh()
-      seed()
+      if (disposed) return
       const rejected = new Set()
-      while (state.pending.some(id => !rejected.has(id))) {
+      while (!disposed && state.pending.some(id => !rejected.has(id))) {
         const id = state.pending.find(key => !rejected.has(key))
         const doc = state.docs.find(d => d.id === id)
         try {
@@ -136,15 +103,23 @@ export function createLibrary(storage, server = api) {
         publish('正在同步')
       }
       publish(rejected.size ? '内容异常，未同步' : '已同步')
-    } catch {
+    } catch (error) {
+      if (disposed) return
+      if (error.status === 401 || error.status === 403) {
+        dispose()
+        onUnauthorized?.()
+        return
+      }
       connected = false
-      seed()
       publish('离线，点击重试')
       clearTimeout(timer)
       timer = setTimeout(sync, 30000)
-    } finally {
-      running = false
     }
+  }
+
+  function dispose() {
+    disposed = true
+    clearTimeout(timer)
   }
 
   return {
@@ -155,9 +130,8 @@ export function createLibrary(storage, server = api) {
       state = { ...state, current, library }
       publish(snapshot.status)
     },
-    migrate() { state.migration = false; return sync() },
     acknowledge() { state.conflict = false; publish(snapshot.status) },
     sync,
-    dispose() { clearTimeout(timer) }
+    dispose
   }
 }

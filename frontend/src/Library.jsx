@@ -43,9 +43,13 @@ export function Library({docs,setDocs,choose,notify}){
         <button className="primary" onClick={()=>choose(create(),true)}><Plus/>新建简历</button>
       </>}
     </div>
-    <p>当前工作区由浏览器 Cookie 识别。可导入 PDF、DOCX、TXT 文字，或使用 JSON 备份恢复完整排版。</p>
+    <p>简历保存到当前账号。可导入 PDF、DOCX、TXT 文字，或使用 JSON 备份恢复完整排版。</p>
     <label className="search"><Search size={18}/><input placeholder="搜索标题、姓名、手机号或备注" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-    {!list.length&&<div className="empty">{query?'没有匹配的简历':trash?'回收站为空':'点击「新建简历」开始填写'}</div>}
+    {!list.length&&<div className="empty">{query?'没有匹配的简历':trash?'回收站为空':<>
+      <FileText className="doc-icon" size={36}/>
+      <p>新建一份空白简历，或从示例开始编辑。</p>
+      <button className="outline" onClick={()=>choose(create(true),true)}>使用示例简历</button>
+    </>}</div>}
     {list.map(d=><div className="file" key={d.id}>
       <div className="row">
         <FileText className="doc-icon" size={24}/>

@@ -24,15 +24,15 @@ class ResumeService {
         this.mapper = mapper;
     }
 
-    List<ResumeRepository.Index> list(UUID workspace) {
-        return repository.list(workspace);
+    List<ResumeRepository.Index> list(UUID owner) {
+        return repository.list(owner);
     }
 
-    Snapshot get(UUID workspace, UUID id) {
+    Snapshot get(UUID owner, UUID id) {
         for (int attempt = 0; attempt < 3; attempt++) {
-            long revision = repository.revision(workspace, id)
+            long revision = repository.revision(owner, id)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            var result = cache.read(workspace, id, revision, () -> repository.payload(workspace, id, revision));
+            var result = cache.read(owner, id, revision, () -> repository.payload(owner, id, revision));
             if (result.isPresent()) {
                 return new Snapshot(revision, mapper.readValue(result.get(), ResumeDocument.class));
             }
@@ -40,22 +40,22 @@ class ResumeService {
         throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
 
-    long save(UUID workspace, long baseRevision, ResumeDocument doc) {
+    long save(UUID owner, long baseRevision, ResumeDocument doc) {
         String payload = mapper.writeValueAsString(doc);
         if (payload.getBytes(StandardCharsets.UTF_8).length > 2_000_000) {
             throw new ResponseStatusException(HttpStatus.valueOf(413));
         }
         if (baseRevision == 0) {
             try {
-                repository.insert(workspace, doc.id(), payload);
+                repository.insert(owner, doc.id(), payload);
                 return 1;
             } catch (DuplicateKeyException ignored) {
                 // A client can retry a save after losing the response.
             }
-        } else if (repository.update(workspace, doc.id(), baseRevision, payload)) {
+        } else if (repository.update(owner, doc.id(), baseRevision, payload)) {
             return baseRevision + 1;
         }
-        Snapshot current = get(workspace, doc.id());
+        Snapshot current = get(owner, doc.id());
         if (current.document().equals(doc)) return current.revision();
         throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
