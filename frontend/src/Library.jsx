@@ -17,7 +17,7 @@ export function Library({docs,setDocs,choose,notify}){
   const [note,setNote]=useState('')
   const [busy,setBusy]=useState(false)
   const input=useRef(null)
-  const list=docs.filter(d=>!!d.trash===trash&&[d.title,d.basic.name,d.basic.phone,d.note].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const list=docs.filter(d=>!!d.trash===trash&&[d.title,d.basic.name,d.basic.phone,d.basic.email,d.note].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>b.updated-a.updated)
   async function load(e){
     const file=e.target.files[0]
@@ -44,7 +44,7 @@ export function Library({docs,setDocs,choose,notify}){
       </>}
     </div>
     <p>简历保存到当前账号。可导入 PDF、DOCX、TXT 文字，或使用 JSON 备份恢复完整排版。</p>
-    <label className="search"><Search size={18}/><input placeholder="搜索标题、姓名、手机号或备注" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <label className="search"><Search size={18}/><input placeholder="搜索标题、姓名、手机号、邮箱或备注" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {!list.length&&<div className="empty">{query?'没有匹配的简历':trash?'回收站为空':<>
       <FileText className="doc-icon" size={36}/>
       <p>新建一份空白简历，或从示例开始编辑。</p>
