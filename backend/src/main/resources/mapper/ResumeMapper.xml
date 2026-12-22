@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.jianye.resume.mapper.ResumeMapper">
+    <select id="listByOwner" resultType="com.jianye.resume.dto.ResumeIndexDTO">
+        SELECT resume_id AS id, revision
+        FROM resumes
+        WHERE owner_id = #{ownerId}
+        ORDER BY saved_at DESC
+    </select>
+
+    <select id="getRevision" resultType="java.lang.Long">
+        SELECT revision
+        FROM resumes
+        WHERE owner_id = #{ownerId} AND resume_id = #{resumeId}
+    </select>
+
+    <select id="getPayload" resultType="java.lang.String">
+        SELECT payload
+        FROM resumes
+        WHERE owner_id = #{ownerId} AND resume_id = #{resumeId} AND revision = #{revision}
+    </select>
+
+    <insert id="insertResume">
+        INSERT INTO resumes (owner_id, resume_id, revision, payload)
+        VALUES (#{ownerId}, #{resumeId}, 1, #{payload})
+    </insert>
+
+    <update id="updateByRevision">
+        UPDATE resumes
+        SET payload = #{payload}, revision = revision + 1, saved_at = CURRENT_TIMESTAMP(3)
+        WHERE owner_id = #{ownerId} AND resume_id = #{resumeId} AND revision = #{baseRevision}
+    </update>
+</mapper>

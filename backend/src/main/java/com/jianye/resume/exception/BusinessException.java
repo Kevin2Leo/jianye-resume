@@ -1,0 +1,67 @@
+package com.jianye.resume.exception;
+
+import java.io.Serial;
+
+/**
+ * 可预期的业务失败，交由控制层统一转换为接口响应。
+ *
+ * @author Kevin2Leo
+ * @since 2026-12-22
+ */
+public final class BusinessException extends RuntimeException {
+
+    /** Java 序列化版本号。 */
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    /**
+     * 客户端可区分的业务失败原因。
+     *
+     * @author Kevin2Leo
+     * @since 2026-12-22
+     */
+    public enum Reason {
+        /** 邮箱已被注册。 */
+        EMAIL_REGISTERED,
+        /** 简历不存在或当前账号无权访问。 */
+        RESUME_NOT_FOUND,
+        /** 读写简历时版本已变化。 */
+        REVISION_CONFLICT,
+        /** 旧版简历标识与已有记录冲突。 */
+        IMPORT_CONFLICT,
+        /** 简历正文超过存储上限。 */
+        DOCUMENT_TOO_LARGE
+    }
+
+    /** 业务失败原因。 */
+    private final Reason reason;
+
+    /**
+     * 创建不含底层异常的业务失败结果。
+     *
+     * @param reason 业务失败原因
+     */
+    public BusinessException(Reason reason) {
+        this(reason, null);
+    }
+
+    /**
+     * 保留底层异常，方便服务端定位具体的失败原因。
+     *
+     * @param reason 业务失败原因
+     * @param cause 原始异常，没有时传入 null
+     */
+    public BusinessException(Reason reason, Throwable cause) {
+        super(reason.name(), cause);
+        this.reason = reason;
+    }
+
+    /**
+     * 获取供统一异常处理器使用的业务失败原因。
+     *
+     * @return 业务失败原因
+     */
+    public Reason getReason() {
+        return reason;
+    }
+}

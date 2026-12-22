@@ -5,10 +5,26 @@
 | 路径 | 技术 | 职责 |
 | --- | --- | --- |
 | `frontend/` | React 19、Vite 7 | 简历管理、内容编辑、导入导出、A4 排版、离线重试 |
-| `backend/` | Java 21、Spring Boot 4.1.4、Spring Security、Spring JDBC、Flyway | 注册登录、简历归属校验、并发写入控制 |
+| `backend/` | Java 21、Spring Boot 4.1.4、Spring Security、MyBatis、MyBatis-Plus、Flyway | 注册登录、简历归属校验、并发写入控制 |
 | `compose.yaml` | MySQL 8.4、Redis 7.4 | 可选的本地开发依赖，端口只绑定回环地址 |
 
 目前没有跨服务调用、服务发现或集中配置需求。先维护一个可独立部署的后端。等有多个独立服务和明确的治理需求后，再按需选用 [Spring Cloud](https://spring.io/projects/spring-cloud/) 的组件。
+
+## 后端代码导航
+
+Java 根包为 [com.jianye.resume](backend/src/main/java/com/jianye/resume)，启动类保留在根包。以保存简历为例，从上到下可以按以下顺序阅读。
+
+| 位置 | 职责 |
+| --- | --- |
+| [controller/ResumeController](backend/src/main/java/com/jianye/resume/controller/ResumeController.java) | 接收请求，校验路径和正文中的简历标识，从登录会话获取账号 |
+| [service/ResumeService](backend/src/main/java/com/jianye/resume/service/ResumeService.java) | 定义业务接口，说明参数、返回值、失败条件 |
+| [service/impl/ResumeServiceImpl](backend/src/main/java/com/jianye/resume/service/impl/ResumeServiceImpl.java) | 检查正文大小，处理保存重试、版本冲突和缓存读取 |
+| [mapper/ResumeMapper](backend/src/main/java/com/jianye/resume/mapper/ResumeMapper.java) | 声明带账号条件的数据库操作 |
+| [resources/mapper/ResumeMapper.xml](backend/src/main/resources/mapper/ResumeMapper.xml) | 用账号、简历标识和原版本号限定更新范围 |
+
+账号注册和登录查询使用 [AccountMapper](backend/src/main/java/com/jianye/resume/mapper/AccountMapper.java) 的 MyBatis-Plus 通用方法。简历和旧版工作区使用 [MyBatis XML](backend/src/main/resources/mapper)，让归属条件、版本校验和批量迁移 SQL 集中可查。旧版领取和复制由 `LegacyImportServiceImpl` 在同一事务中完成。
+
+请求和跨层传输对象放在 `dto`，接口展示对象放在 `vo`，数据库实体放在 `entity`。登录主体、访问策略、缓存和业务异常分别放在 `security`、`config`、`cache`、`exception`。新增接口使用中文 Javadoc，说明业务含义、参数、返回值和异常条件。
 
 ## 本地运行
 

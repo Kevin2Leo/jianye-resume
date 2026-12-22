@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.jianye.resume.mapper.LegacyResumeMapper">
+    <select id="countUnclaimed" resultType="int">
+        SELECT COUNT(*)
+        FROM legacy_resumes
+        WHERE workspace_id = #{workspaceId} AND claimed_by IS NULL
+    </select>
+
+    <update id="updateClaimedBy">
+        UPDATE legacy_resumes
+        SET claimed_by = #{ownerId}
+        WHERE workspace_id = #{workspaceId} AND claimed_by IS NULL
+    </update>
+
+    <insert id="insertClaimedResumes">
+        INSERT INTO resumes (owner_id, resume_id, revision, payload, saved_at)
+        SELECT claimed_by, resume_id, revision, payload, saved_at
+        FROM legacy_resumes
+        WHERE workspace_id = #{workspaceId} AND claimed_by = #{ownerId}
+    </insert>
+</mapper>

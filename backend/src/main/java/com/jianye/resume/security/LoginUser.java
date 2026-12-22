@@ -1,0 +1,45 @@
+package com.jianye.resume.security;
+
+import java.io.Serial;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.User;
+
+/**
+ * 登录会话中的认证主体，业务层通过账号标识确定简历归属。
+ *
+ * @author Kevin2Leo
+ * @since 2026-12-22
+ */
+public final class LoginUser extends User {
+
+    /** Java 序列化版本号。 */
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    /** 服务端认证通过的账号标识。 */
+    private final UUID id;
+
+    /**
+     * 根据账号记录构建普通用户的认证信息。
+     *
+     * @param id 账号标识
+     * @param email 登录邮箱
+     * @param passwordHash 用于认证的密码摘要
+     */
+    public LoginUser(UUID id, String email, String passwordHash) {
+        super(email, passwordHash, List.of(new SimpleGrantedAuthority("ROLE_USER")));
+        this.id = id;
+    }
+
+    /**
+     * 从已认证的会话中取得账号标识。
+     *
+     * @return 当前账号的 UUID
+     */
+    public UUID getId() {
+        return id;
+    }
+}
