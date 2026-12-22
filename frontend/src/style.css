@@ -21,8 +21,10 @@ h3{font-size:15px}
 .doc-title strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;font-size:15px;max-width:25vw}
 input.rename{width:190px;height:34px}
 .space{flex:1}
-.save{gap:6px;font-size:13px;color:#85918f;margin-right:10px}
-.save svg{color:#4b9c88}
+.sync-status{display:flex;align-items:center;color:#956218;font-size:13px}
+.sync-status.synced{color:#4c8175}
+.sync-status button:disabled{opacity:1}
+.toast button{text-decoration:underline;margin-left:10px}
 .history{gap:3px}
 .icon{border-radius:6px;color:#75818e;width:30px;height:30px;flex:none}
 .icon:hover:not(:disabled){background:#eff5f3}
@@ -134,7 +136,8 @@ input[type=range]{width:100%;accent-color:var(--green);margin:15px 0 0}
 @media(max-width:1100px){
   nav{width:68px;padding-inline:5px}
   aside{width:357px;padding-inline:14px}
-  .save{display:none}
+  .sync-status:not(.synced){position:fixed;bottom:76px;top:auto;right:16px;background:#fff9e9;padding:6px 10px;border-radius:8px;height:auto;box-shadow:0 1px 8px #18283014;z-index:2}
+  .sync-status.synced{display:none}
   .top{gap:10px;padding-inline:16px}
   .primary-fields{gap:14px}
   .grid{gap:10px}

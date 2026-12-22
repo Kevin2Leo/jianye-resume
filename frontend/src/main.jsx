@@ -1,33 +1,29 @@
-import React,{useState,useRef,useEffect,useLayoutEffect} from 'react'
+import React,{useState,useRef,useEffect,useLayoutEffect,useSyncExternalStore} from 'react'
 import {createRoot} from 'react-dom/client'
 import {FolderOpen,ChevronRight,PenLine,CloudCheck,Undo2,Redo2,Eye,Download,FilePenLine,LayoutTemplate,Palette,CircleHelp,Plus,Minus,Scan,ArrowLeft,X,HardDrive} from 'lucide-react'
 import {Content,Templates,Styles,Btn} from './Editor'
 import {Library} from './Library'
 import {Paper,width} from './Paper'
-import {create} from './data'
+import {createLibrary} from './resumes'
 import './style.css'
 import './paper.css'
 
-const storage='jianye.library.v1'
-function initial(){
-  try{
-    const data=JSON.parse(localStorage.getItem(storage))
-    if(data?.docs)return data
-  }catch{}
-  const sample=create(true)
-  return {docs:[sample],current:sample.id}
-}
-const start=initial()
+const store=createLibrary({
+  getItem:key=>localStorage.getItem(key),
+  setItem:(key,value)=>localStorage.setItem(key,value)
+})
+window.addEventListener('online',store.sync)
+
 function App(){
-  const [docs,setDocs]=useState(start.docs)
-  const [current,setCurrent]=useState(start.current)
+  const {docs,status,localSaved,migration,conflict}=useSyncExternalStore(store.subscribe,store.snapshot)
+  const setDocs=store.updateDocs
+  const [current,setCurrent]=useState(()=>store.snapshot().current??docs.find(d=>!d.trash)?.id)
   const doc=docs.find(d=>d.id===current&&!d.trash)
-  const [library,setLibrary]=useState(!doc||start.library)
+  const [library,setLibrary]=useState(!doc||!!store.snapshot().library)
   const [mode,setMode]=useState('内容')
   const [open,setOpen]=useState('basic')
   const [preview,setPreview]=useState(false)
   const [rename,setRename]=useState(false)
-  const [saved,setSaved]=useState(true)
   const [help,setHelp]=useState(false)
   const [toast,message]=useState('')
   const [count,setCount]=useState(1)
@@ -41,10 +37,10 @@ function App(){
     clearTimeout(timer.current)
     timer.current=setTimeout(()=>message(''),3500)
   }
+  useEffect(()=>store.remember(current,library),[current,library])
   useEffect(()=>{
-    try{localStorage.setItem(storage,JSON.stringify({docs,current,library}));setSaved(true)}
-    catch{setSaved(false)}
-  },[docs,current,library])
+    if(conflict)history.current={undo:[],redo:[]}
+  },[conflict])
   useLayoutEffect(()=>{
     if(library||!doc)return
     const observer=new ResizeObserver(([{contentRect:{width:w}}])=>{
@@ -104,6 +100,12 @@ function App(){
     document.title=title
   }
   const update=patch=>change({style:{...doc.style,...patch}})
+  const syncStatus=<div className={'sync-status '+(status==='已同步'?'synced':'')} role="status">
+    {migration?<button onClick={store.migrate}><HardDrive size={15}/>旧版简历仅在本机 · 同步到后端</button>:
+      <button disabled={!status.includes('重试')&&!status.includes('异常')} onClick={store.sync}>
+        {status==='已同步'?<CloudCheck size={15}/>:<HardDrive size={15}/>}{status}
+      </button>}
+  </div>
   return <>
     <header className="top">
       <button className="logo" onClick={()=>setLibrary(true)}><img src="/logo.svg" alt=""/>简页</button>
@@ -116,7 +118,7 @@ function App(){
           onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter')e.target.blur();if(e.key==='Escape')setRename(false)}}/>:
           <button className="doc-title" onClick={()=>setRename(true)}><strong>{doc.title}</strong><PenLine size={15}/></button>}
         <span className="space"/>
-        {saved&&<span className="save"><CloudCheck size={17}/>已自动保存</span>}
+        {syncStatus}
         <div className="history">
           <Btn label="撤销" icon={Undo2} size={18} disabled={!history.current.undo.length} onClick={()=>step(true)}/>
           <Btn label="重做" icon={Redo2} size={18} disabled={!history.current.redo.length} onClick={()=>step(false)}/>
@@ -125,9 +127,11 @@ function App(){
         <button className="outline" onClick={()=>{setPreview(!preview);setManual(null)}}>{preview?<><ArrowLeft/>返回编辑</>:<><Eye/>预览</>}</button>
         <button className="primary" onClick={print} title="打开打印窗口，选择另存为 PDF"><Download/>导出 PDF</button>
       </>}
-      {library&&doc&&<button className="outline back" onClick={()=>setLibrary(false)}>返回编辑</button>}
+      {(library||!doc)&&<><span className="space"/>{syncStatus}</>}
+      {library&&doc&&<button className="outline" onClick={()=>setLibrary(false)}>返回编辑</button>}
     </header>
-    {!saved&&<div className="warning">保存失败，请下载 JSON 备份并检查浏览器存储空间。</div>}
+    {!localSaved&&<div className="warning">浏览器无法保存离线副本，请检查存储空间并下载 JSON 备份。</div>}
+    {conflict&&<div className="toast">其他窗口已修改简历，本次编辑已保留为冲突副本。<button onClick={()=>{store.acknowledge();setLibrary(true)}}>查看简历</button></div>}
     {library||!doc?<Library {...{docs,setDocs,choose,notify}}/>:
     <main className={'workspace '+(preview?'preview':'')}>
       {!preview&&<>
@@ -160,9 +164,11 @@ function App(){
       <div className="row"><h2>使用帮助</h2><Btn icon={X} label="关闭" onClick={()=>setHelp(false)}/></div>
       <h3>编辑与排版</h3><p>从「我的简历」新建空白简历，或直接改写示例。点击预览中的段落可定位表单。拖动六点手柄调整模块顺序，点击眼睛隐藏模块。空模块自动略过。</p>
       <h3>导出 PDF</h3><p>点击「导出 PDF」，在打印窗口选择「另存为 PDF」，纸张选 A4，缩放选 100%，关闭页眉页脚。若颜色缺失，请开启背景图形。</p>
-      <h3><HardDrive size={16}/> 本地保存</h3><p>简历仅存于这个浏览器，清除网站数据会丢失。请在「我的简历」中下载 JSON 备份，换设备时通过「导入简历」恢复。</p>
+      <h3><HardDrive size={16}/> 保存与备份</h3><p>简历自动同步到后端，断线时暂存在浏览器。旧版数据需点击「同步到后端」。当前使用浏览器 Cookie 识别工作区，清除网站数据前请在「我的简历」中下载 JSON 备份。</p>
     </div></div>}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </>
 }
-createRoot(document.getElementById('root')).render(<App/>)
+const root=createRoot(document.getElementById('root'))
+root.render(<div className="empty">正在打开简历…</div>)
+store.sync().then(()=>root.render(<App/>))

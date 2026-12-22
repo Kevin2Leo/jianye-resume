@@ -32,7 +32,7 @@ export function Library({docs,setDocs,choose,notify}){
       notify(/[一-龥]/.test(error.message)?error.message:'无法解析文件，请检查格式以及是否加密')
     }finally{setBusy(false)}
   }
-  function patch(d,values){setDocs(old=>old.map(v=>v.id===d.id?{...v,...values}:v))}
+  function patch(d,values){setDocs(old=>old.map(v=>v.id===d.id?{...v,...values,updated:Date.now()}:v))}
   return <main className="library"><div className="library-inner">
     <div className="row">
       <h2>{trash?'回收站':'我的简历'}</h2>
@@ -43,7 +43,7 @@ export function Library({docs,setDocs,choose,notify}){
         <button className="primary" onClick={()=>choose(create(),true)}><Plus/>新建简历</button>
       </>}
     </div>
-    <p>数据仅保存在当前浏览器。可导入 PDF、DOCX、TXT 文字，或使用 JSON 备份恢复完整排版。</p>
+    <p>当前工作区由浏览器 Cookie 识别。可导入 PDF、DOCX、TXT 文字，或使用 JSON 备份恢复完整排版。</p>
     <label className="search"><Search size={18}/><input placeholder="搜索标题、姓名、手机号或备注" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {!list.length&&<div className="empty">{query?'没有匹配的简历':trash?'回收站为空':'点击「新建简历」开始填写'}</div>}
     {list.map(d=><div className="file" key={d.id}>

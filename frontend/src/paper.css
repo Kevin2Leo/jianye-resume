@@ -40,7 +40,7 @@
 @media print{
   html,body,#root,.workspace,.canvas,.scroll,.pages{display:block!important;overflow:visible!important;height:auto!important;width:auto!important;background:white;padding:0;margin:0}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .top,nav,aside,.tools,.measure,.toast,.warning,.overlay,.empty{display:none!important}
+  .top,nav,aside,.tools,.measure,.toast,.warning,.overlay,.empty,.sync-status{display:none!important}
   .frame{width:210mm!important;height:296.9mm!important;margin:0;box-shadow:none;break-after:page;overflow:hidden}
   .frame:last-child{break-after:auto}
   .paper{transform:scale(.999)!important}
