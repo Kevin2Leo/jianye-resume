@@ -1,5 +1,6 @@
 package com.jianye.resume.service.impl;
 
+import java.util.Objects;
 import java.util.UUID;
 
 import com.jianye.resume.entity.AccountDO;
@@ -66,5 +67,18 @@ public class AccountServiceImpl implements AccountService {
             throw new UsernameNotFoundException("手机号或密码不正确");
         }
         return new LoginUser(UUID.fromString(account.getId()), account.getPhone(), account.getPasswordHash());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String getContactEmail(UUID accountId) {
+        AccountDO account = accountMapper.getContact(accountId.toString());
+        return Objects.requireNonNullElse(account.getEmail(), "");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void updateContactEmail(UUID accountId, String email) {
+        accountMapper.updateContactEmail(accountId.toString(), email.isEmpty() ? null : email);
     }
 }

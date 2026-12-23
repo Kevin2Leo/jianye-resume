@@ -78,7 +78,7 @@ class ResumeApiTest {
                 request.header("Content-Type", path.equals("/auth/login")
                         ? "application/x-www-form-urlencoded" : "application/json");
                 var payload = HttpRequest.BodyPublishers.ofString(body);
-                if (path.startsWith("/resumes/")) {
+                if (path.startsWith("/resumes/") || path.equals("/account/profile")) {
                     request.PUT(payload);
                 } else {
                     request.POST(payload);
@@ -181,6 +181,38 @@ class ResumeApiTest {
             assertEquals(201, browser.register(phone, password));
             assertEquals(401, browser.send("/auth/login", "email=" + phone + "&password=" + password).statusCode());
             assertEquals(204, browser.login(phone, password));
+        }
+    }
+
+    @Test
+    @DisplayName("联系邮箱可重复、可清空，与登录凭据和简历相互独立")
+    void contactEmailIsOptionalAndIsolated() throws Exception {
+        String path = "/account/profile";
+        String contact = "{\"email\":\"hello@example.org\"}";
+        String empty = "{\"email\":\"\"}";
+        try (var owner = new Browser(); var other = new Browser(); var returning = new Browser()) {
+            assertEquals(401, owner.send(path, null).statusCode());
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            assertEquals(empty, owner.send(path, null).body());
+            assertEquals(400, owner.send(path, "{\"email\":\"invalid\"}").statusCode());
+            assertEquals(200, owner.send("/resumes/" + id, change(0, false)).statusCode());
+            assertEquals(204, owner.send(path, contact).statusCode());
+            assertEquals(contact, owner.send(path, null).body());
+            assertEquals(empty, other.send(path, null).body());
+            assertEquals(204, other.send(path, contact).statusCode());
+            assertEquals(204, other.send(path, empty).statusCode());
+            assertEquals(empty, other.send(path, null).body());
+            other.expected = owner.expected;
+            assertEquals(403, other.send(path, null).statusCode());
+            assertEquals(403, other.send(path, empty).statusCode());
+            returning.session();
+            assertEquals(401, returning.login("hello@example.org", password));
+            assertEquals(204, returning.login(phone, password));
+            returning.expected = owner.expected;
+            assertEquals(contact, returning.send(path, null).body());
+            var doc = mapper.readTree(returning.send("/resumes/" + id, null).body()).get("document");
+            assertEquals("", doc.get("basic").get("email").asString());
         }
     }
 

@@ -54,7 +54,8 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/session").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register").anonymous()
-                        .requestMatchers("/api/resumes", "/api/resumes/**", "/api/auth/legacy").hasRole("USER")
+                        .requestMatchers("/api/resumes", "/api/resumes/**", "/api/auth/legacy",
+                                "/api/account/profile").hasRole("USER")
                         .anyRequest().denyAll())
                 .requestCache(cache -> cache.disable())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->

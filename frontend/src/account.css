@@ -257,6 +257,19 @@
 .account-list button:hover {
   background: var(--soft);
 }
+/* 登录手机号只读，联系邮箱可以单独修改或清空。 */
+.account-profile label {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.account-profile input[readonly] {
+  background: var(--gray);
+  color: #586970;
+}
+.account-profile .auth-error {
+  margin-top: 8px;
+}
 @media (max-width: 800px) {
   .auth {
     display: flex;

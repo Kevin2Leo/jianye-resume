@@ -23,4 +23,28 @@ public interface AccountMapper extends BaseMapper<AccountDO> {
                 .select(AccountDO::getId, AccountDO::getPhone, AccountDO::getPasswordHash)
                 .eq(AccountDO::getPhone, phone));
     }
+
+    /**
+     * 读取指定账号的联系邮箱，避免将密码摘要带入个人信息接口。
+     *
+     * @param accountId 当前账号标识
+     * @return 仅含联系邮箱的账号对象
+     */
+    default AccountDO getContact(String accountId) {
+        return selectOne(Wrappers.<AccountDO>lambdaQuery()
+                .select(AccountDO::getId, AccountDO::getEmail)
+                .eq(AccountDO::getId, accountId));
+    }
+
+    /**
+     * 明确指定更新列，允许将邮箱置空。
+     *
+     * @param accountId 当前账号标识
+     * @param email 联系邮箱
+     */
+    default void updateContactEmail(String accountId, String email) {
+        update(Wrappers.<AccountDO>lambdaUpdate()
+                .set(AccountDO::getEmail, email)
+                .eq(AccountDO::getId, accountId));
+    }
 }

@@ -81,6 +81,21 @@ export async function signIn(phone, password, register = false) {
 }
 
 /**
+ * @param {Session} session 当前会话。
+ * @returns {Promise<{email: string}>} 个人信息中的联系邮箱，未填写时为空字符串。
+ */
+export const getProfile = (session) => request('/account/profile', { session });
+
+/**
+ * 更新个人信息时只提交联系邮箱，账号归属由服务端确定。
+ * @param {Session} session 当前会话。
+ * @param {string} email 选填的联系邮箱。
+ * @returns {Promise<void>} 保存成功后完成。
+ */
+export const updateProfile = (session, email) =>
+  request('/account/profile', { method: 'PUT', session, body: { email } });
+
+/**
  * @param {Session} session 要退出的会话。
  * @returns {Promise<void>} 服务端注销会话后完成。
  */
