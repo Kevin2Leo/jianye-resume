@@ -51,9 +51,12 @@ function Cover() {
 
 /**
  * 登录和注册复用手机号输入，切换时通过密码框的 key 清空已有密码。
- * @param {{onSession: (session: Session) => void, notice: string}} props 会话回调和失效提示。
+ * @param {object} props 登录和注册选项。
+ * @param {(session: Session) => void} props.onSession 登录成功回调。
+ * @param {string} props.notice 会话失效提示。
+ * @param {number} props.passwordMinLength 后端要求的最短注册密码长度。
  */
-function Login({ onSession, notice }) {
+function Login({ onSession, notice, passwordMinLength }) {
   const [register, setRegister] = useState(false);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -132,8 +135,10 @@ function Login({ onSession, notice }) {
                   autoComplete={register ? 'new-password' : 'current-password'}
                   required
                   maxLength={128}
-                  minLength={register ? 10 : 1}
-                  placeholder={register ? '请设置 10 至 128 位密码' : '请输入密码'}
+                  minLength={register ? passwordMinLength : 1}
+                  placeholder={
+                    register ? `请设置 ${passwordMinLength} 至 128 位密码` : '请输入密码'
+                  }
                 />
                 <button
                   type="button"
@@ -260,6 +265,8 @@ function SignedIn({ session, endSession, editor: Editor }) {
  */
 export function AccountGate({ editor }) {
   const [session, setSession] = useState(/** @type {Session | null | undefined} */ (undefined));
+  // 退出登录后仍需展示当前环境的注册要求，不能依赖已清空的用户会话。
+  const [passwordMinLength, setPasswordMinLength] = useState(10);
   const [notice, setNotice] = useState('');
   const endSession = useCallback((reason = '') => {
     setSession(null);
@@ -270,6 +277,7 @@ export function AccountGate({ editor }) {
     getSession()
       .then((data) => {
         if (active) {
+          setPasswordMinLength(data.passwordMinLength ?? 10);
           setSession(data.user ? data : null);
         }
       })
@@ -294,7 +302,7 @@ export function AccountGate({ editor }) {
     return <div className="empty">正在检查登录状态…</div>;
   }
   if (!session) {
-    return <Login notice={notice} onSession={setSession} />;
+    return <Login notice={notice} onSession={setSession} passwordMinLength={passwordMinLength} />;
   }
   return (
     <SignedIn key={session.user.id} session={session} editor={editor} endSession={endSession} />

@@ -6,8 +6,9 @@ package com.jianye.resume.vo;
  * @param user 已登录用户，匿名时为空
  * @param csrfToken 当前会话的防跨站请求令牌
  * @param legacyCount 当前浏览器可迁移的旧版简历数量
+ * @param passwordMinLength 当前环境注册密码的最短长度
  * @author Kevin2Leo
  * @since 2026-12-22
  */
-public record SessionVO(UserVO user, String csrfToken, int legacyCount) {
+public record SessionVO(UserVO user, String csrfToken, int legacyCount, int passwordMinLength) {
 }

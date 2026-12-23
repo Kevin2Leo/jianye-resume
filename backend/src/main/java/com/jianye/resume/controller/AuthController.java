@@ -10,6 +10,7 @@ import com.jianye.resume.vo.LegacyImportVO;
 import com.jianye.resume.vo.SessionVO;
 import com.jianye.resume.vo.UserVO;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * 处理注册、会话查询和旧版简历领取。登录与退出由 Spring Security 过滤器处理。
@@ -40,15 +42,21 @@ public class AuthController {
     /** 旧版简历迁移服务。 */
     private final LegacyImportService legacyImportService;
 
+    /** 注册表单与注册接口共用的最短密码长度，不影响已有账号登录。 */
+    private final int passwordMinLength;
+
     /**
      * 初始化账号和匿名工作区的接口入口。
      *
      * @param accountService 账号服务
      * @param legacyImportService 旧版简历迁移服务
+     * @param passwordMinLength 当前环境的注册密码最短长度
      */
-    public AuthController(AccountService accountService, LegacyImportService legacyImportService) {
+    public AuthController(AccountService accountService, LegacyImportService legacyImportService,
+                          @Value("${jianye.registration-min-length}") int passwordMinLength) {
         this.accountService = accountService;
         this.legacyImportService = legacyImportService;
+        this.passwordMinLength = passwordMinLength;
     }
 
     /**
@@ -63,10 +71,11 @@ public class AuthController {
     public SessionVO getSession(@AuthenticationPrincipal LoginUser user, CsrfToken csrfToken,
                                 @CookieValue(name = WORKSPACE_COOKIE, required = false) UUID workspaceId) {
         if (user == null) {
-            return new SessionVO(null, csrfToken.getToken(), 0);
+            return new SessionVO(null, csrfToken.getToken(), 0, passwordMinLength);
         }
         int count = workspaceId == null ? 0 : legacyImportService.countUnclaimed(workspaceId);
-        return new SessionVO(new UserVO(user.getId(), user.getUsername()), csrfToken.getToken(), count);
+        return new SessionVO(new UserVO(user.getId(), user.getUsername()), csrfToken.getToken(),
+                count, passwordMinLength);
     }
 
     /**
@@ -77,6 +86,9 @@ public class AuthController {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public void register(@RequestBody @Valid RegisterDTO request) {
+        if (request.password().length() < passwordMinLength) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
         accountService.register(request.phone(), request.password());
     }
 

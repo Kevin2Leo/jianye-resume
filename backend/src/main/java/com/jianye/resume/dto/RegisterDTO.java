@@ -14,7 +14,7 @@ import jakarta.validation.constraints.Size;
  */
 public record RegisterDTO(
         @NotBlank @Pattern(regexp = "1[3-9][0-9]{9}") String phone,
-        @NotBlank @Size(min = 10, max = 128) String password) {
+        @NotBlank @Size(min = 6, max = 128) String password) {
 
     /** 与登录表单保持一致，仅去除手机号两端空白，密码原样交给编码器。 */
     public RegisterDTO {
