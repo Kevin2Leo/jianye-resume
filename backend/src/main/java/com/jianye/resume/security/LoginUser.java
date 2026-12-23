@@ -26,11 +26,11 @@ public final class LoginUser extends User {
      * 根据账号记录构建普通用户的认证信息。
      *
      * @param id 账号标识
-     * @param email 登录邮箱
+     * @param phone 登录手机号
      * @param passwordHash 用于认证的密码摘要
      */
-    public LoginUser(UUID id, String email, String passwordHash) {
-        super(email, passwordHash, List.of(new SimpleGrantedAuthority("ROLE_USER")));
+    public LoginUser(UUID id, String phone, String passwordHash) {
+        super(phone, passwordHash, List.of(new SimpleGrantedAuthority("ROLE_USER")));
         this.id = id;
     }
 

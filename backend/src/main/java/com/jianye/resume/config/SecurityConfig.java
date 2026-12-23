@@ -61,7 +61,7 @@ public class SecurityConfig {
                         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .formLogin(login -> login
                         .loginProcessingUrl("/api/auth/login")
-                        .usernameParameter("email")
+                        .usernameParameter("phone")
                         .successHandler((request, response, auth) ->
                                 response.setStatus(HttpServletResponse.SC_NO_CONTENT))
                         .failureHandler((request, response, exception) ->

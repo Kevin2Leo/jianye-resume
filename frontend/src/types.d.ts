@@ -39,7 +39,7 @@ export interface Resume {
 }
 
 export interface Session {
-  user: { id: string; email: string } | null;
+  user: { id: string; phone: string } | null;
   csrfToken: string;
   legacyCount: number;
 }

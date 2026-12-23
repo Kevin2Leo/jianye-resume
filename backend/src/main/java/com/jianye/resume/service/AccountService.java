@@ -14,21 +14,21 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 public interface AccountService extends UserDetailsService {
 
     /**
-     * 使用邮箱注册账号，数据库只保存密码摘要。
+     * 使用手机号注册账号，数据库只保存密码摘要。
      *
-     * @param email 通过格式校验的邮箱
+     * @param phone 通过格式校验的手机号
      * @param password 用户设置的密码
-     * @throws BusinessException 邮箱已被注册
+     * @throws BusinessException 手机号已被注册
      */
-    void register(String email, String password);
+    void register(String phone, String password);
 
     /**
-     * 按登录邮箱查找认证主体，邮箱大小写不敏感。
+     * 按唯一登录手机号查找认证主体。
      *
-     * @param email 登录邮箱
+     * @param phone 登录手机号
      * @return 供 Spring Security 校验的认证主体
      * @throws UsernameNotFoundException 账号不存在
      */
     @Override
-    LoginUser loadUserByUsername(String email);
+    LoginUser loadUserByUsername(String phone);
 }

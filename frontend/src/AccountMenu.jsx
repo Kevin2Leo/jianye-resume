@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderInput, LogOut, UserRound } from 'lucide-react';
+import { FolderInput, LogOut, Phone, UserRound } from 'lucide-react';
 import { claimLegacy, signOut } from './api.js';
 import { authChannel } from './auth-channel.js';
 import { Dialog } from './Dialog.jsx';
@@ -16,6 +16,7 @@ export function AccountMenu({ session, store, endSession, notify }) {
   const [confirmation, setConfirmation] = useState('');
   const menuRef = useRef(null);
   const { user, legacyCount } = session;
+  const maskedPhone = `${user.phone.slice(0, 3)}****${user.phone.slice(-4)}`;
   const isImport = confirmation === 'import';
 
   useEffect(() => {
@@ -84,16 +85,16 @@ export function AccountMenu({ session, store, endSession, notify }) {
         className="account-avatar"
         aria-label="账号菜单"
         aria-expanded={open}
-        title={user.email}
+        title={maskedPhone}
         onClick={() => setOpen(!open)}
       >
-        {user.email.charAt(0).toUpperCase()}
+        <UserRound size={18} aria-hidden="true" />
       </button>
       {open && (
         <div className="account-list">
           <div>
-            <UserRound size={16} />
-            <span>{user.email}</span>
+            <Phone size={16} />
+            <span>{maskedPhone}</span>
           </div>
           {legacyCount > 0 && (
             <button type="button" disabled={busy} onClick={() => setConfirmation('import')}>
@@ -114,7 +115,7 @@ export function AccountMenu({ session, store, endSession, notify }) {
         >
           {isImport ? (
             <p>
-              将本浏览器原匿名工作区的 {legacyCount} 份简历（含回收站）迁入 {user.email}？
+              将本浏览器原匿名工作区的 {legacyCount} 份简历（含回收站）迁入 {maskedPhone}？
               请确认均为本人简历，迁入后其他账号无法再次领取。
             </p>
           ) : (

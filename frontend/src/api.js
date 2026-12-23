@@ -55,26 +55,26 @@ export const getSession = (signal) => request('/auth/session', { signal });
 
 /**
  * 注册和登录共用匿名会话令牌，登录成功后重新读取新会话。
- * @param {string} email 已去除首尾空格的邮箱。
+ * @param {string} phone 已去除首尾空格的手机号。
  * @param {string} password 用户提交的原始密码。
  * @param {boolean} [register] 是否先创建账号。
  * @returns {Promise<Session>} 已核实账号归属的会话。
  */
-export async function signIn(email, password, register = false) {
+export async function signIn(phone, password, register = false) {
   const session = await getSession();
   if (session.user) {
     throw Object.assign(new Error('账号已变更'), { status: 403 });
   }
   if (register) {
-    await request('/auth/register', { method: 'POST', session, body: { email, password } });
+    await request('/auth/register', { method: 'POST', session, body: { phone, password } });
   }
   await request('/auth/login', {
     method: 'POST',
     session,
-    body: new URLSearchParams({ email, password }),
+    body: new URLSearchParams({ phone, password }),
   });
   const current = await getSession();
-  if (current.user?.email !== email.toLowerCase()) {
+  if (current.user?.phone !== phone) {
     throw Object.assign(new Error('会话无效'), { status: 403 });
   }
   return current;

@@ -28,7 +28,7 @@ public class BusinessExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException exception) {
         HttpStatus status = switch (exception.getReason()) {
-            case EMAIL_REGISTERED, REVISION_CONFLICT, IMPORT_CONFLICT -> HttpStatus.CONFLICT;
+            case PHONE_REGISTERED, REVISION_CONFLICT, IMPORT_CONFLICT -> HttpStatus.CONFLICT;
             case RESUME_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DOCUMENT_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;
         };

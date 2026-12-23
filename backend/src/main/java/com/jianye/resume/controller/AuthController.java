@@ -72,12 +72,12 @@ public class AuthController {
     /**
      * 注册普通用户账号。
      *
-     * @param request 邮箱和密码
+     * @param request 手机号和密码
      */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public void register(@RequestBody @Valid RegisterDTO request) {
-        accountService.register(request.email(), request.password());
+        accountService.register(request.phone(), request.password());
     }
 
     /**

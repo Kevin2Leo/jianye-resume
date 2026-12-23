@@ -1,6 +1,5 @@
 package com.jianye.resume.service.impl;
 
-import java.util.Locale;
 import java.util.UUID;
 
 import com.jianye.resume.entity.AccountDO;
@@ -14,7 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 /**
- * 账号服务。注册和登录使用相同的邮箱规范化规则。
+ * 账号服务。仅通过手机号认证，联系邮箱独立维护。
  *
  * @author Kevin2Leo
  * @since 2026-12-22
@@ -41,36 +40,31 @@ public class AccountServiceImpl implements AccountService {
 
     /** {@inheritDoc} */
     @Override
-    public void register(String email, String password) {
+    public void register(String phone, String password) {
         AccountDO account = new AccountDO();
         account.setId(UUID.randomUUID().toString());
-        account.setEmail(normalizeEmail(email));
+        account.setPhone(phone);
         account.setPasswordHash(passwordEncoder.encode(password));
         try {
-            // 依靠邮箱唯一索引处理并发注册，避免先查后写产生竞态。
+            // 依靠手机号唯一索引处理并发注册，避免先查后写产生竞态。
             accountMapper.insert(account);
         } catch (DuplicateKeyException exception) {
-            throw new BusinessException(BusinessException.Reason.EMAIL_REGISTERED, exception);
+            throw new BusinessException(BusinessException.Reason.PHONE_REGISTERED, exception);
         }
     }
 
     /** {@inheritDoc} */
     @Override
-    public LoginUser loadUserByUsername(String email) {
-        AccountDO account = accountMapper.getByEmail(normalizeEmail(email));
-        if (account == null) {
-            throw new UsernameNotFoundException("邮箱或密码不正确");
+    public LoginUser loadUserByUsername(String phone) {
+        String login = phone == null ? "" : phone.strip();
+        if (login.isEmpty()) {
+            throw new UsernameNotFoundException("手机号或密码不正确");
         }
-        return new LoginUser(UUID.fromString(account.getId()), account.getEmail(), account.getPasswordHash());
-    }
-
-    /**
-     * 使用固定语言环境转换大小写，保证不同部署环境下的邮箱匹配结果一致。
-     *
-     * @param email 用户输入的邮箱
-     * @return 规范化的登录邮箱
-     */
-    private String normalizeEmail(String email) {
-        return email.strip().toLowerCase(Locale.ROOT);
+        AccountDO account = accountMapper.getByPhone(login);
+        // 仅接受原号码，避免数据库排序规则把全角数字等视为同一登录名。
+        if (account == null || !login.equals(account.getPhone())) {
+            throw new UsernameNotFoundException("手机号或密码不正确");
+        }
+        return new LoginUser(UUID.fromString(account.getId()), account.getPhone(), account.getPasswordHash());
     }
 }

@@ -17,7 +17,10 @@ public class AccountDO {
     @TableId(type = IdType.INPUT)
     private String id;
 
-    /** 去除首尾空白并转为小写的登录邮箱。 */
+    /** 唯一登录手机号。升级前的账号在绑定前允许为空。 */
+    private String phone;
+
+    /** 选填的联系邮箱，允许不同账号使用相同地址。 */
     private String email;
 
     /** 包含随机盐的密码摘要。 */
@@ -48,16 +51,34 @@ public class AccountDO {
     /**
      * 获取账号登录名。
      *
-     * @return 规范化的登录邮箱
+     * @return 登录手机号
+     */
+    public String getPhone() {
+        return phone;
+    }
+
+    /**
+     * 设置注册时校验过的手机号。
+     *
+     * @param phone 登录手机号
+     */
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    /**
+     * 获取个人信息中的邮箱。
+     *
+     * @return 联系邮箱，未填写时为空
      */
     public String getEmail() {
         return email;
     }
 
     /**
-     * 设置账号登录名。
+     * 设置个人信息中的联系邮箱。
      *
-     * @param email 已去除首尾空白并转为小写的邮箱
+     * @param email 联系邮箱
      */
     public void setEmail(String email) {
         this.email = email;

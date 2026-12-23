@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createLibrary } from '../src/resumes.js';
 import { create, parseBackup } from '../src/data.js';
@@ -32,10 +33,11 @@ async function start(session) {
   return lib;
 }
 
-const email = `${crypto.randomUUID()}@example.org`;
+const suffix = randomInt(10000000, 100000000);
+const phone = `139${suffix}`;
 const password = crypto.randomUUID();
-const a = await signIn(email, password, true);
-assert.equal(a.user.email, email);
+const a = await signIn(phone, password, true);
+assert.equal(a.user.phone, phone);
 const first = await start(a);
 assert.equal(first.snapshot().docs.length, 0);
 const original = create(true);
@@ -58,18 +60,18 @@ await signOut(a);
 assert.equal((await getSession()).user, null);
 await assert.rejects(resumeApi(a).list(), { status: 401 });
 
-const b = await signIn(`other-${email}`, crypto.randomUUID(), true);
+const b = await signIn(`138${suffix}`, crypto.randomUUID(), true);
 assert.equal((await start(b)).snapshot().docs.length, 0);
 await assert.rejects(resumeApi(b).read(original.id), { status: 404 });
 await assert.rejects(resumeApi(b).save({ ...original, trash: true }, 3), { status: 404 });
 await assert.rejects(resumeApi(b).save(original, 0), { status: 404 });
 await assert.rejects(resumeApi(a).list(), { status: 403 });
 await signOut(b);
-const returning = await signIn(email, password);
+const returning = await signIn(phone, password);
 const saved = await resumeApi(returning).read(original.id);
 assert.equal(saved.document.trash, false);
 assert.equal(saved.revision, 3);
 await signOut(returning);
 process.stdout.write(
-  '联调通过，已覆盖注册、登录、简历读写、回收站、还原、账号隔离、退出与重新登录。\n',
+  '联调通过，已覆盖手机号注册、登录、简历读写、回收站、还原、账号隔离、退出与重新登录。\n',
 );

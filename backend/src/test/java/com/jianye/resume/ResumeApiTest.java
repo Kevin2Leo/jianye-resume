@@ -7,8 +7,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -38,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 class ResumeApiTest {
 
+    /** 为每个测试分配不同的模拟手机号，不依赖外部短信服务。 */
+    private static final AtomicLong PHONE_SEQUENCE = new AtomicLong(139_0000_0000L);
+
     @LocalServerPort
     private int port;
 
@@ -47,7 +50,7 @@ class ResumeApiTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
-    private final String email = id + "@example.org";
+    private final String phone = Long.toString(PHONE_SEQUENCE.incrementAndGet());
     private final String password = UUID.randomUUID().toString();
 
     /**
@@ -92,21 +95,23 @@ class ResumeApiTest {
             return response.body();
         }
 
-        int register(String address, String secret) throws Exception {
+        int register(String number, String secret) throws Exception {
             return send("/auth/register", """
-                    {"email":"%s","password":"%s"}
-                    """.formatted(address, secret)).statusCode();
+                    {"phone":"%s","password":"%s"}
+                    """.formatted(number, secret)).statusCode();
         }
 
-        int login(String address, String secret) throws Exception {
-            return send("/auth/login", "email=" + address + "&password=" + secret).statusCode();
+        int login(String number, String secret) throws Exception {
+            return send("/auth/login", "phone=" + number + "&password=" + secret).statusCode();
         }
 
-        void signUp(String address) throws Exception {
+        void signUp(String number) throws Exception {
             session();
-            assertEquals(201, register(address, password));
-            assertEquals(204, login(address, password));
-            assertTrue(session().contains(address));
+            assertEquals(201, register(number, password));
+            assertEquals(204, login(number, password));
+            var user = mapper.readTree(session()).get("user");
+            assertEquals(number, user.get("phone").asString());
+            expected = user.get("id").asString();
         }
 
         void legacyCookie(String workspace) {
@@ -138,24 +143,44 @@ class ResumeApiTest {
             assertEquals(401, owner.send("/resumes", null).statusCode());
             var response = owner.send("/auth/session", null);
             assertTrue(response.headers().firstValue("set-cookie").orElseThrow().contains("HttpOnly"));
-            assertEquals(403, owner.register(email, password));
+            assertEquals(403, owner.register(phone, password));
             owner.session();
-            assertEquals(400, owner.register(email, "short"));
-            assertEquals(400, owner.register("bad-email", password));
-            assertEquals(201, owner.register(email, password));
-            assertEquals(409, owner.register(email.toUpperCase(Locale.ROOT), password));
-            String hash = jdbc.sql("SELECT password_hash FROM accounts WHERE email = ?")
-                    .param(email).query(String.class).single();
+            assertEquals(400, owner.register(phone, "short"));
+            assertEquals(400, owner.register("12900000000", password));
+            assertEquals(201, owner.register(phone, password));
+            assertEquals(409, owner.register(" " + phone + " ", password));
+            String hash = jdbc.sql("SELECT password_hash FROM accounts WHERE phone = ?")
+                    .param(phone).query(String.class).single();
             assertNotEquals(password, hash);
-            assertEquals(401, owner.login(email, "incorrect"));
-            assertEquals(204, owner.login(email.toUpperCase(Locale.ROOT), password));
+            assertEquals(401, owner.login(phone, "incorrect"));
+            assertEquals(204, owner.login(phone, password));
             assertEquals(403, owner.send("/resumes/" + id, change(0, false)).statusCode());
             String profile = owner.session();
-            assertTrue(profile.contains(email));
+            assertTrue(profile.contains(phone));
+            assertFalse(profile.contains("\"email\""));
             assertFalse(profile.contains(hash));
             assertEquals(204, owner.send("/auth/logout", "").statusCode());
             assertEquals(401, owner.send("/resumes", null).statusCode());
-            assertFalse(owner.session().contains(email));
+            assertFalse(owner.session().contains(phone));
+        }
+    }
+
+    @Test
+    @DisplayName("手机号格式受限，旧版邮箱参数不能注册或登录")
+    void rejectsEmailAndInvalidPhones() throws Exception {
+        try (var browser = new Browser()) {
+            browser.session();
+            for (String invalid : new String[]{"", "1380000000", "138000000000", "12345678901",
+                    "1380000000a", "test@example.org", "+8613800000000"}) {
+                assertEquals(400, browser.register(invalid, password));
+            }
+            String oldBody = """
+                    {"email":"test@example.org","password":"%s"}
+                    """.formatted(password);
+            assertEquals(400, browser.send("/auth/register", oldBody).statusCode());
+            assertEquals(201, browser.register(phone, password));
+            assertEquals(401, browser.send("/auth/login", "email=" + phone + "&password=" + password).statusCode());
+            assertEquals(204, browser.login(phone, password));
         }
     }
 
@@ -163,7 +188,7 @@ class ResumeApiTest {
     @DisplayName("重复请求不会额外递增版本，旧版本不能覆盖新内容")
     void retriesConflictsAndRestores() throws Exception {
         try (var owner = new Browser()) {
-            owner.signUp(email);
+            owner.signUp(phone);
             String path = "/resumes/" + id;
             assertEquals(200, owner.send(path, change(0, false)).statusCode());
             assertEquals(200, owner.send(path, change(0, false)).statusCode());
@@ -183,8 +208,8 @@ class ResumeApiTest {
     @DisplayName("知道其他用户的简历标识也不能读取或修改简历")
     void accountsAreIsolatedEvenWhenIdsAreKnown() throws Exception {
         try (var owner = new Browser(); var other = new Browser(); var returning = new Browser()) {
-            owner.signUp(email);
-            other.signUp("second-" + email);
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
             String path = "/resumes/" + id;
             assertEquals(200, owner.send(path, change(0, false)).statusCode());
             assertEquals("[]", other.send("/resumes", null).body());
@@ -197,7 +222,7 @@ class ResumeApiTest {
             assertEquals(403, other.send("/resumes", null).statusCode());
             assertEquals(403, other.send(path, change(2, false)).statusCode());
             returning.session();
-            assertEquals(204, returning.login(email, password));
+            assertEquals(204, returning.login(phone, password));
             assertTrue(returning.send(path, null).body().contains("\"trash\":true"));
         }
     }
@@ -211,12 +236,12 @@ class ResumeApiTest {
             owner.legacyCookie(workspace);
             other.legacyCookie(workspace);
             assertEquals(401, owner.send("/resumes", null).statusCode());
-            owner.signUp(email);
+            owner.signUp(phone);
             assertEquals("[]", owner.send("/resumes", null).body());
             assertTrue(owner.session().contains("\"legacyCount\":1"));
             assertEquals("{\"count\":1}", owner.send("/auth/legacy", "").body());
             assertEquals(200, owner.send("/resumes/" + id, null).statusCode());
-            other.signUp("new-" + email);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
             assertEquals("{\"count\":0}", other.send("/auth/legacy", "").body());
             assertEquals("[]", other.send("/resumes", null).body());
         }
@@ -226,7 +251,7 @@ class ResumeApiTest {
     @DisplayName("拒绝非法模板、外部照片及不匹配的简历标识")
     void rejectsInvalidPayloads() throws Exception {
         try (var owner = new Browser()) {
-            owner.signUp(email);
+            owner.signUp(phone);
             String path = "/resumes/" + id;
             assertEquals(400, owner.send(path, change(0, false).replace("wave", "unknown")).statusCode());
             String externalPhoto = change(0, false).replace("\"photo\":\"\"", "\"photo\":\"https://example.org\"");
@@ -242,10 +267,10 @@ class ResumeApiTest {
         insertLegacyResume(workspace, UUID.randomUUID().toString());
         insertLegacyResume(workspace, id);
         try (var owner = new Browser(); var claimant = new Browser()) {
-            owner.signUp(email);
+            owner.signUp(phone);
             assertEquals(200, owner.send("/resumes/" + id, change(0, true)).statusCode());
             claimant.legacyCookie(workspace);
-            claimant.signUp("claim-" + email);
+            claimant.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
 
             assertEquals(409, claimant.send("/auth/legacy", "").statusCode());
             assertEquals(2, mapper.readTree(claimant.session()).get("legacyCount").asInt());
@@ -269,7 +294,7 @@ class ResumeApiTest {
                 """.formatted(UUID.randomUUID(), items);
         String body = change(0, false).replace("\"sections\":[]", "\"sections\":[" + section + "]");
         try (var browser = new Browser()) {
-            browser.signUp(email);
+            browser.signUp(phone);
             assertEquals(413, browser.send("/resumes/" + id, body).statusCode());
             assertEquals("[]", browser.send("/resumes", null).body());
         }

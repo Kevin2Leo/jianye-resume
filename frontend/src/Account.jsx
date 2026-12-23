@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Phone } from 'lucide-react';
 import { getSession, resumeApi, signIn } from './api.js';
 import { createLibrary } from './resumes.js';
 import { authChannel } from './auth-channel.js';
@@ -10,10 +10,10 @@ import { authChannel } from './auth-channel.js';
 
 const sessionTimeoutMs = 30 * 60 * 1000;
 const loginErrors = {
-  400: '请检查邮箱格式和密码长度',
-  401: '邮箱或密码不正确',
+  400: '请检查手机号格式和密码长度',
+  401: '手机号或密码不正确',
   403: '登录状态已变化，请刷新页面后再试',
-  409: '该邮箱已注册，请直接登录',
+  409: '该手机号已注册，请直接登录',
   429: '请求过于频繁，请稍后再试',
 };
 
@@ -50,7 +50,7 @@ function Cover() {
 }
 
 /**
- * 登录和注册复用邮箱输入，切换时通过密码框的 key 清空已有密码。
+ * 登录和注册复用手机号输入，切换时通过密码框的 key 清空已有密码。
  * @param {{onSession: (session: Session) => void, notice: string}} props 会话回调和失效提示。
  */
 function Login({ onSession, notice }) {
@@ -58,7 +58,7 @@ function Login({ onSession, notice }) {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const actionLabel = register ? '注册并登录' : '登录';
 
   const handleSubmit = async (event) => {
@@ -77,7 +77,7 @@ function Login({ onSession, notice }) {
     setBusy(true);
     setError('');
     try {
-      const session = await signIn(email.trim(), password, register);
+      const session = await signIn(phone.trim(), password, register);
       authChannel?.postMessage('changed');
       onSession(session);
     } catch (failure) {
@@ -96,21 +96,28 @@ function Login({ onSession, notice }) {
       <div className="auth-panel">
         <form onSubmit={handleSubmit}>
           <h1>{register ? '创建账号' : '欢迎回来'}</h1>
-          <p>{register ? '注册简页，开始制作你的第一份简历。' : '登录简页，继续编辑你的简历。'}</p>
+          <p>
+            {register
+              ? '使用手机号注册，开始制作你的第一份简历。'
+              : '使用手机号和密码登录，继续编辑你的简历。'}
+          </p>
           <fieldset disabled={busy}>
             <label>
-              邮箱
+              手机号
               <span className="auth-input">
-                <Mail />
+                <Phone />
                 <input
-                  type="email"
-                  name="email"
+                  type="tel"
+                  inputMode="numeric"
+                  pattern="1[3-9][0-9]{9}"
+                  title="请输入 11 位中国大陆手机号"
+                  name="phone"
                   autoComplete="username"
-                  placeholder="请输入邮箱地址"
-                  maxLength={254}
+                  placeholder="请输入 11 位手机号"
+                  maxLength={11}
                   required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
                 />
               </span>
             </label>

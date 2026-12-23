@@ -13,12 +13,14 @@ import com.jianye.resume.entity.AccountDO;
 public interface AccountMapper extends BaseMapper<AccountDO> {
 
     /**
-     * 根据唯一邮箱读取登录所需的账号信息。
+     * 根据唯一手机号读取登录所需的账号信息。
      *
-     * @param email 已规范化的登录邮箱
+     * @param phone 登录手机号
      * @return 账号信息，未注册时返回 null
      */
-    default AccountDO getByEmail(String email) {
-        return selectOne(Wrappers.<AccountDO>lambdaQuery().eq(AccountDO::getEmail, email));
+    default AccountDO getByPhone(String phone) {
+        return selectOne(Wrappers.<AccountDO>lambdaQuery()
+                .select(AccountDO::getId, AccountDO::getPhone, AccountDO::getPasswordHash)
+                .eq(AccountDO::getPhone, phone));
     }
 }

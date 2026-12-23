@@ -21,8 +21,8 @@ public final class BusinessException extends RuntimeException {
      * @since 2026-12-22
      */
     public enum Reason {
-        /** 邮箱已被注册。 */
-        EMAIL_REGISTERED,
+        /** 手机号已被注册。 */
+        PHONE_REGISTERED,
         /** 简历不存在或当前账号无权访问。 */
         RESUME_NOT_FOUND,
         /** 读写简历时版本已变化。 */
