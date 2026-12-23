@@ -82,7 +82,7 @@ class ResumeApiTest {
                 request.header("Content-Type", path.equals("/auth/login")
                         ? "application/x-www-form-urlencoded" : "application/json");
                 var payload = HttpRequest.BodyPublishers.ofString(body);
-                if (path.startsWith("/resumes/") || path.equals("/account/profile")) {
+                if (path.startsWith("/resumes/") || path.startsWith("/account/")) {
                     request.PUT(payload);
                 } else {
                     request.POST(payload);
@@ -107,6 +107,13 @@ class ResumeApiTest {
 
         int login(String number, String secret) throws Exception {
             return send("/auth/login", "phone=" + number + "&password=" + secret).statusCode();
+        }
+
+        int changePassword(String current, String next, String confirm) throws Exception {
+            String body = """
+                    {"currentPassword":"%s","newPassword":"%s","confirmPassword":"%s"}
+                    """.formatted(current, next, confirm);
+            return send("/account/password", body).statusCode();
         }
 
         void signUp(String number) throws Exception {
@@ -219,6 +226,73 @@ class ResumeApiTest {
             assertEquals(contact, returning.send(path, null).body());
             var doc = mapper.readTree(returning.send("/resumes/" + id, null).body()).get("document");
             assertEquals("", doc.get("basic").get("email").asString());
+        }
+    }
+
+    @Test
+    @DisplayName("修改密码校验会话、跨站请求令牌、原密码和两次输入的新密码")
+    void rejectsInvalidPasswordChanges() throws Exception {
+        String next = "654321";
+        try (var owner = new Browser(); var returning = new Browser()) {
+            owner.session();
+            assertEquals(401, owner.changePassword(TEST_PASSWORD, next, next));
+            owner.signUp(phone);
+            String csrf = owner.csrf;
+            owner.csrf = null;
+            assertEquals(403, owner.changePassword(TEST_PASSWORD, next, next));
+            owner.csrf = csrf;
+            String accountId = owner.expected;
+            owner.expected = UUID.randomUUID().toString();
+            assertEquals(403, owner.changePassword(TEST_PASSWORD, next, next));
+            owner.expected = accountId;
+            assertEquals(400, owner.changePassword(TEST_PASSWORD, next, "123789"));
+            assertEquals(400, owner.changePassword(TEST_PASSWORD, TEST_PASSWORD, TEST_PASSWORD));
+            for (String invalid : new String[]{"", "     ", "      ", "12345", "a".repeat(129)}) {
+                assertEquals(400, owner.changePassword(TEST_PASSWORD, invalid, invalid));
+            }
+            assertEquals(400, owner.changePassword(" ", next, next));
+            assertEquals(422, owner.changePassword("wrong", next, next));
+            assertEquals(200, owner.send("/account/profile", null).statusCode());
+            returning.session();
+            assertEquals(204, returning.login(phone, TEST_PASSWORD));
+        }
+    }
+
+    @Test
+    @DisplayName("改密只更新本人密码，保留当前会话、邮箱和简历，其他设备需重新登录")
+    void changePasswordKeepsProfileAndExpiresOtherSessions() throws Exception {
+        String next = "654321";
+        String contact = "{\"email\":\"contact@example.org\"}";
+        String profile = "/account/profile";
+        String resume = "/resumes/" + id;
+        String otherPhone = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        try (var owner = new Browser(); var otherDevice = new Browser();
+             var otherAccount = new Browser(); var returning = new Browser()) {
+            owner.signUp(phone);
+            otherAccount.signUp(otherPhone);
+            otherDevice.session();
+            assertEquals(204, otherDevice.login(phone, TEST_PASSWORD));
+            otherDevice.session();
+            otherDevice.expected = owner.expected;
+            assertEquals(204, owner.send(profile, contact).statusCode());
+            assertEquals(200, owner.send(resume, change(0, false)).statusCode());
+            assertEquals(204, owner.changePassword(TEST_PASSWORD, next, next));
+            assertEquals(401, otherDevice.send(profile, null).statusCode());
+            assertEquals(200, otherAccount.send(profile, null).statusCode());
+            assertEquals(contact, owner.send(profile, null).body());
+            assertEquals(200, owner.send(resume, null).statusCode());
+            assertEquals(422, owner.changePassword(TEST_PASSWORD, "abcdef", "abcdef"));
+            String hash = jdbc.sql("SELECT password_hash FROM accounts WHERE phone = ?")
+                    .param(phone).query(String.class).single();
+            assertNotEquals(next, hash);
+            assertFalse(owner.session().contains(hash));
+            returning.session();
+            assertEquals(401, returning.login(phone, TEST_PASSWORD));
+            assertEquals(204, returning.login(phone, next));
+            assertTrue(returning.session().contains(owner.expected));
+            assertEquals(204, otherAccount.send("/auth/logout", "").statusCode());
+            otherAccount.session();
+            assertEquals(204, otherAccount.login(otherPhone, TEST_PASSWORD));
         }
     }
 

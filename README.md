@@ -72,6 +72,12 @@ npm --prefix frontend run dev
 
 注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角账号菜单显示脱敏手机号。进入「个人信息」可查看登录手机号，并填写、修改或清空联系邮箱。每份简历里的手机号和邮箱独立编辑。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
 
+### 4. 修改登录密码
+
+打开右上角头像菜单，选择「个人信息」→「修改密码」。输入原密码、新密码和确认新密码，点击「确认修改」。新密码须与原密码不同，长度要求与当前环境的注册规则一致。密码和联系邮箱分开保存。
+
+修改成功后当前会话保持登录，其他登录会话在下次请求时失效。现有简历、邮箱和账号归属不变。
+
 ## 从邮箱登录升级到手机号登录
 
 [Flyway V3](backend/src/main/java/db/migration/V3__phone_login.java) 将手机号设为唯一登录标识。旧账号的标识、密码摘要、邮箱、简历及归属保持不变。邮箱降为可选联系字段，允许多个账号使用同一邮箱。
@@ -103,6 +109,7 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 | POST | `/api/auth/login` | 表单提交 `phone` 和 `password`，成功 204，失败 401 |
 | GET | `/api/account/profile` | 传入 `X-Jianye-Account`，读取本人联系邮箱 `{email}` |
 | PUT | `/api/account/profile` | 传入 `X-Jianye-Account` 和防跨站请求令牌，JSON 提交 `{email}`，空字符串表示清空，成功 204 |
+| PUT | `/api/account/password` | 传入 `X-Jianye-Account` 和防跨站请求令牌，JSON 提交 `{currentPassword, newPassword, confirmPassword}`。成功 204，输入不符合要求 400，原密码错误 422，并发更新冲突 409 |
 | POST | `/api/auth/logout` | 注销会话，成功 204 |
 | POST | `/api/auth/legacy` | 凭原匿名工作区 Cookie 迁入当前账号，返回 `{count}` |
 | GET | `/api/resumes` | 返回当前用户的 `[{id, revision}]`，含回收站 |
@@ -142,4 +149,4 @@ mvn -f backend/pom.xml package
 
 前端产物在 `frontend/dist/`，后端可执行 JAR 在 `backend/target/`。后端测试默认使用 H2 的 MySQL 兼容模式和随机 HTTP 端口，无需外部数据库。
 
-真实联调时请先用 `local` 或 `compose` 配置连接独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本使用模拟手机号和测试密码 `123456` 创建两个账号和示例数据，验证注册、登录、读写、回收站、退出、重新登录及跨账号访问拒绝。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。
+真实联调时请先用 `local` 或 `compose` 配置连接独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本使用模拟手机号和测试密码 `123456` 创建两个账号和示例数据，验证注册、登录、修改密码、读写、回收站、退出、重新登录及跨账号访问拒绝。改密验证结束后恢复测试密码。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。
