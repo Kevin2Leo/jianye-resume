@@ -1,0 +1,8 @@
+# 前端代码和格式化配置统一使用 LF，避免 Windows 检出后触发整文件的格式变更。
+*.js text eol=lf
+*.jsx text eol=lf
+*.mjs text eol=lf
+*.ts text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf

@@ -107,6 +107,17 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 - 点击「导出 PDF」后在浏览器打印窗口选择「另存为 PDF」，使用 A4 纸张、100% 缩放，关闭页眉和页脚。如缺少颜色，请开启背景图形。
 - 可在「我的简历」中逐份下载 JSON 备份。备份含完整个人信息，请妥善保管。
 
+## 前端代码规范
+
+前端采用[阿里巴巴前端规约](https://github.com/alibaba/f2e-spec)的 React、Stylelint 和 Prettier 配置。保留 JavaScript 和 JSX，使用中文 JSDoc 说明组件参数、数据边界和异常处理。React 19 组件的参数由 `tsc` 结合 [共享类型](frontend/src/types.d.ts) 静态检查。
+
+- [应用入口](frontend/src/main.jsx)挂载登录流程和[工作区](frontend/src/App.jsx)。账号切换时释放旧的同步实例。
+- [内容编辑](frontend/src/Editor.jsx)、[模板与样式](frontend/src/Appearance.jsx)、[撤销与重做](frontend/src/use-edit-history.js)分别维护各自的操作。
+- [预览画布](frontend/src/ResumeCanvas.jsx)控制缩放，[纸张组件](frontend/src/Paper.jsx)测量内容，[分页函数](frontend/src/pagination.js)按行高计算跨页位置。
+- [请求封装](frontend/src/api.js)处理会话与超时，[简历同步](frontend/src/resumes.js)处理草稿、重试和版本冲突。
+
+修改前端后运行 `npm --prefix frontend run check`，依次检查格式、代码风格、类型和单元测试。需要统一排版时运行 `npm --prefix frontend run format`。新增注释优先说明业务约束和处理原因，导出函数使用 JSDoc 标明参数、返回值及必要的异常条件。
+
 ## 测试与打包
 
 ```powershell

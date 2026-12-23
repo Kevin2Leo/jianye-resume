@@ -7,16 +7,31 @@
     "dev": "vite",
     "build": "vite build --emptyOutDir=false",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "eslint --max-warnings=0 src test scripts *.js *.mjs && stylelint --max-warnings=0 \"src/**/*.css\"",
+    "typecheck": "tsc --noEmit -p jsconfig.json",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
+    "format": "prettier --write src test scripts index.html *.js *.mjs package.json jsconfig.json",
+    "format:check": "prettier --check src test scripts index.html *.js *.mjs package.json jsconfig.json"
   },
+  "prettier": "prettier-config-ali",
   "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
     "lucide-react": "^0.577.0",
     "mammoth": "^1.11.0",
-    "pdfjs-dist": "^5.4.624"
+    "pdfjs-dist": "^5.4.624",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-ali": "^16.6.0",
+    "prettier": "^3.10.3",
+    "prettier-config-ali": "^1.5.0",
+    "stylelint": "^17.16.0",
+    "stylelint-config-ali": "^3.0.0",
+    "typescript": "~5.9.3",
     "vite": "^7.3.0"
   }
 }
