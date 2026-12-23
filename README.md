@@ -32,23 +32,20 @@ Java 根包为 [com.jianye.resume](backend/src/main/java/com/jianye/resume)，�
 
 ### 1. 准备数据库和缓存
 
-已有 MySQL 8 和 Redis 时，准备一个空的 `utf8mb4` 数据库和可在其中建表、读写的应用用户。将下列参数设为当前终端的环境变量。不要把密码写进仓库。
+已有 MySQL 8 和 Redis 时，准备一个 `utf8mb4` 数据库和可在其中建表、读写的应用用户。`mvn spring-boot:run` 默认使用 `local` 开发配置。下表列出本机开发默认值，可用当前终端的环境变量覆盖。仅在隔离的本地开发和测试环境使用 `123456`，不要把实际部署密码写进仓库。
 
 | 变量 | 默认值 |
 | --- | --- |
 | `DB_URL` | `jdbc:mysql://127.0.0.1:3306/jianye?connectionTimeZone=UTC&characterEncoding=UTF-8` |
-| `DB_USER`、`DB_PASSWORD` | `jianye`、空 |
+| `DB_USER`、`DB_PASSWORD` | `jianye`、`123456` |
 | `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` | `127.0.0.1`、`6379`、空 |
 | `SERVER_ADDRESS`、`SERVER_PORT` | `127.0.0.1`、`8080` |
 | `JIANYE_CACHE_TTL` | `10m`，设置为 `0s` 可停用缓存 |
 
-也可使用 Docker Compose 启动独立实例，避开已安装服务的默认端口。需先运行 Docker Desktop。首次启动时自行指定开发库密码。数据卷再次使用时应输入相同密码。
+使用 Docker Desktop 时，也可在同一终端选择 `compose` 配置，连接独立的 MySQL（13306）和 Redis（16379）。Compose 新建的 MySQL 应用用户、MySQL root 和 Redis 默认密码均为 `123456`，分别通过 `DB_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`REDIS_PASSWORD` 覆盖。修改默认值不会重置已有 MySQL 数据卷或本机服务的密码，复用数据卷时请设置原密码。
 
 ```powershell
-$env:DB_PASSWORD = Read-Host 'MySQL application password' -MaskInput
-$env:DB_USER = 'jianye'
-$env:DB_URL = 'jdbc:mysql://127.0.0.1:13306/jianye?connectionTimeZone=UTC&characterEncoding=UTF-8'
-$env:REDIS_PORT = '16379'
+$env:SPRING_PROFILES_ACTIVE = 'compose'
 docker compose up -d --wait
 ```
 
@@ -60,6 +57,8 @@ docker compose up -d --wait
 mvn -f backend/pom.xml spring-boot:run
 ```
 
+通过 IDE 或 `java -jar` 启动时，本机开发请显式设置 `SPRING_PROFILES_ACTIVE=local`。不启用 `local` 或 `compose` 时，后端不提供开发密码，注册密码仍要求 10 至 128 位。
+
 ### 3. 启动前端
 
 另开终端运行。开发服务器将 `/api` 代理到 `http://127.0.0.1:8080`。可通过 `API_TARGET` 修改目标地址。
@@ -69,7 +68,9 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-打开 [简页](http://127.0.0.1:5173/)。点击「注册账号」，输入 11 位中国大陆手机号和 10 至 128 位密码，注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角账号菜单显示脱敏手机号。进入「个人信息」可查看登录手机号，并填写、修改或清空联系邮箱。每份简历里的手机号和邮箱独立编辑。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
+打开 [简页](http://127.0.0.1:5173/)。点击「注册账号」，输入 11 位中国大陆手机号并自行设置密码。本地开发允许 6 至 128 位密码，可用 `123456` 测试。已有账号仍使用原密码登录。
+
+注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角账号菜单显示脱敏手机号。进入「个人信息」可查看登录手机号，并填写、修改或清空联系邮箱。每份简历里的手机号和邮箱独立编辑。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
 
 ## 从邮箱登录升级到手机号登录
 
@@ -97,7 +98,7 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空 |
+| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount, passwordMinLength}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空。注册表单使用 `passwordMinLength` 设置最短密码长度 |
 | POST | `/api/auth/register` | JSON 提交 `{phone, password}`，成功 201，手机号重复 409 |
 | POST | `/api/auth/login` | 表单提交 `phone` 和 `password`，成功 204，失败 401 |
 | GET | `/api/account/profile` | 传入 `X-Jianye-Account`，读取本人联系邮箱 `{email}` |
@@ -141,4 +142,4 @@ mvn -f backend/pom.xml package
 
 前端产物在 `frontend/dist/`，后端可执行 JAR 在 `backend/target/`。后端测试默认使用 H2 的 MySQL 兼容模式和随机 HTTP 端口，无需外部数据库。
 
-真实联调时请先将后端连接到独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本会创建两个使用模拟手机号的测试账号和示例数据，验证注册、登录、读写、回收站、退出、重新登录及跨账号访问拒绝。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。
+真实联调时请先用 `local` 或 `compose` 配置连接独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本使用模拟手机号和测试密码 `123456` 创建两个账号和示例数据，验证注册、登录、读写、回收站、退出、重新登录及跨账号访问拒绝。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。

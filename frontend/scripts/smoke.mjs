@@ -35,7 +35,7 @@ async function start(session) {
 
 const suffix = randomInt(10000000, 100000000);
 const phone = `139${suffix}`;
-const password = crypto.randomUUID();
+const password = '123456';
 const a = await signIn(phone, password, true);
 assert.equal(a.user.phone, phone);
 assert.equal((await getProfile(a)).email, '');
@@ -62,7 +62,7 @@ await signOut(a);
 assert.equal((await getSession()).user, null);
 await assert.rejects(resumeApi(a).list(), { status: 401 });
 
-const b = await signIn(`138${suffix}`, crypto.randomUUID(), true);
+const b = await signIn(`138${suffix}`, password, true);
 assert.equal((await start(b)).snapshot().docs.length, 0);
 await assert.rejects(resumeApi(b).read(original.id), { status: 404 });
 await assert.rejects(resumeApi(b).save({ ...original, trash: true }, 3), { status: 404 });

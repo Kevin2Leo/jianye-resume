@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,15 +32,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author Kevin2Leo
  * @since 2026-12-22
  */
+@ActiveProfiles("local")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:resume;MODE=MySQL;DB_CLOSE_DELAY=-1",
-        "spring.datasource.username=sa", "spring.datasource.password=",
+        "spring.datasource.username=sa", "spring.datasource.password=123456",
         "jianye.cache-ttl=0s", "server.address=127.0.0.1"
 })
 class ResumeApiTest {
 
     /** 为每个测试分配不同的模拟手机号，不依赖外部短信服务。 */
     private static final AtomicLong PHONE_SEQUENCE = new AtomicLong(139_0000_0000L);
+
+    /** 仅用于独立内存库中的测试账号。 */
+    private static final String TEST_PASSWORD = "123456";
 
     @LocalServerPort
     private int port;
@@ -51,7 +56,6 @@ class ResumeApiTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
     private final String phone = Long.toString(PHONE_SEQUENCE.incrementAndGet());
-    private final String password = UUID.randomUUID().toString();
 
     /**
      * 每个实例持有独立的会话 Cookie，模拟不同浏览器中的登录用户。
@@ -107,8 +111,8 @@ class ResumeApiTest {
 
         void signUp(String number) throws Exception {
             session();
-            assertEquals(201, register(number, password));
-            assertEquals(204, login(number, password));
+            assertEquals(201, register(number, TEST_PASSWORD));
+            assertEquals(204, login(number, TEST_PASSWORD));
             var user = mapper.readTree(session()).get("user");
             assertEquals(number, user.get("phone").asString());
             expected = user.get("id").asString();
@@ -143,17 +147,18 @@ class ResumeApiTest {
             assertEquals(401, owner.send("/resumes", null).statusCode());
             var response = owner.send("/auth/session", null);
             assertTrue(response.headers().firstValue("set-cookie").orElseThrow().contains("HttpOnly"));
-            assertEquals(403, owner.register(phone, password));
-            owner.session();
-            assertEquals(400, owner.register(phone, "short"));
-            assertEquals(400, owner.register("12900000000", password));
-            assertEquals(201, owner.register(phone, password));
-            assertEquals(409, owner.register(" " + phone + " ", password));
+            assertEquals(403, owner.register(phone, TEST_PASSWORD));
+            assertEquals(6, mapper.readTree(owner.session()).get("passwordMinLength").asInt());
+            assertEquals(400, owner.register(phone, "12345"));
+            assertEquals(400, owner.register(phone, "      "));
+            assertEquals(400, owner.register("12900000000", TEST_PASSWORD));
+            assertEquals(201, owner.register(phone, TEST_PASSWORD));
+            assertEquals(409, owner.register(" " + phone + " ", TEST_PASSWORD));
             String hash = jdbc.sql("SELECT password_hash FROM accounts WHERE phone = ?")
                     .param(phone).query(String.class).single();
-            assertNotEquals(password, hash);
-            assertEquals(401, owner.login(phone, "incorrect"));
-            assertEquals(204, owner.login(phone, password));
+            assertNotEquals(TEST_PASSWORD, hash);
+            assertEquals(401, owner.login(phone, "654321"));
+            assertEquals(204, owner.login(phone, TEST_PASSWORD));
             assertEquals(403, owner.send("/resumes/" + id, change(0, false)).statusCode());
             String profile = owner.session();
             assertTrue(profile.contains(phone));
@@ -172,15 +177,16 @@ class ResumeApiTest {
             browser.session();
             for (String invalid : new String[]{"", "1380000000", "138000000000", "12345678901",
                     "1380000000a", "test@example.org", "+8613800000000"}) {
-                assertEquals(400, browser.register(invalid, password));
+                assertEquals(400, browser.register(invalid, TEST_PASSWORD));
             }
             String oldBody = """
                     {"email":"test@example.org","password":"%s"}
-                    """.formatted(password);
+                    """.formatted(TEST_PASSWORD);
             assertEquals(400, browser.send("/auth/register", oldBody).statusCode());
-            assertEquals(201, browser.register(phone, password));
-            assertEquals(401, browser.send("/auth/login", "email=" + phone + "&password=" + password).statusCode());
-            assertEquals(204, browser.login(phone, password));
+            assertEquals(201, browser.register(phone, TEST_PASSWORD));
+            String emailLogin = "email=" + phone + "&password=" + TEST_PASSWORD;
+            assertEquals(401, browser.send("/auth/login", emailLogin).statusCode());
+            assertEquals(204, browser.login(phone, TEST_PASSWORD));
         }
     }
 
@@ -207,8 +213,8 @@ class ResumeApiTest {
             assertEquals(403, other.send(path, null).statusCode());
             assertEquals(403, other.send(path, empty).statusCode());
             returning.session();
-            assertEquals(401, returning.login("hello@example.org", password));
-            assertEquals(204, returning.login(phone, password));
+            assertEquals(401, returning.login("hello@example.org", TEST_PASSWORD));
+            assertEquals(204, returning.login(phone, TEST_PASSWORD));
             returning.expected = owner.expected;
             assertEquals(contact, returning.send(path, null).body());
             var doc = mapper.readTree(returning.send("/resumes/" + id, null).body()).get("document");
@@ -229,11 +235,11 @@ class ResumeApiTest {
             jdbc.sql("UPDATE accounts SET phone = NULL, email = ? WHERE id = ?")
                     .params(email, owner.expected).update();
             returning.session();
-            assertEquals(401, returning.login(email, password));
-            assertEquals(401, returning.login(phone, password));
+            assertEquals(401, returning.login(email, TEST_PASSWORD));
+            assertEquals(401, returning.login(phone, TEST_PASSWORD));
             jdbc.sql("UPDATE accounts SET phone = ? WHERE id = ? AND phone IS NULL")
                     .params(phone, owner.expected).update();
-            assertEquals(204, returning.login(phone, password));
+            assertEquals(204, returning.login(phone, TEST_PASSWORD));
             assertTrue(returning.session().contains(owner.expected));
             returning.expected = owner.expected;
             var profile = mapper.readTree(returning.send("/account/profile", null).body());
@@ -280,7 +286,7 @@ class ResumeApiTest {
             assertEquals(403, other.send("/resumes", null).statusCode());
             assertEquals(403, other.send(path, change(2, false)).statusCode());
             returning.session();
-            assertEquals(204, returning.login(phone, password));
+            assertEquals(204, returning.login(phone, TEST_PASSWORD));
             assertTrue(returning.send(path, null).body().contains("\"trash\":true"));
         }
     }
