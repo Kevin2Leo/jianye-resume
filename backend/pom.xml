@@ -67,6 +67,12 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- 仅为 Maven 本地运行提供默认配置，独立启动 JAR 时仍使用常规注册规则。 -->
+          <systemPropertyVariables>
+            <spring.profiles.default>local</spring.profiles.default>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
     </plugins>
   </build>

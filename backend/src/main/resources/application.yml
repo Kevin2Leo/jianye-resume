@@ -14,6 +14,9 @@ server:
 spring:
   application:
     name: jianye-resume
+  profiles:
+    group:
+      compose: [local]
   datasource:
     url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/jianye?connectionTimeZone=UTC&characterEncoding=UTF-8}
     username: ${DB_USER:jianye}
@@ -41,3 +44,29 @@ mybatis-plus:
 
 jianye:
   cache-ttl: 10m
+  registration-min-length: 10
+
+---
+# 本机开发使用本地 MySQL，保留本机 Redis 无密码的连接方式。
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    password: ${DB_PASSWORD:123456}
+
+jianye:
+  registration-min-length: 6
+
+---
+# Compose 实例使用独立端口，避免误连到本机的数据库和缓存。
+spring:
+  config:
+    activate:
+      on-profile: compose
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:13306/jianye?connectionTimeZone=UTC&characterEncoding=UTF-8}
+  data:
+    redis:
+      port: ${REDIS_PORT:16379}
+      password: ${REDIS_PASSWORD:123456}
