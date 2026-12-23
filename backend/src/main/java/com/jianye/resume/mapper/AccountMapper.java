@@ -47,4 +47,19 @@ public interface AccountMapper extends BaseMapper<AccountDO> {
                 .set(AccountDO::getEmail, email)
                 .eq(AccountDO::getId, accountId));
     }
+
+    /**
+     * 仅当原摘要仍有效时更新密码，避免并发改密相互覆盖。
+     *
+     * @param accountId 当前账号标识
+     * @param expectedHash 刚通过原密码校验的摘要
+     * @param newHash 新密码摘要
+     * @return 受影响的账号数
+     */
+    default int updatePasswordHash(String accountId, String expectedHash, String newHash) {
+        return update(Wrappers.<AccountDO>lambdaUpdate()
+                .set(AccountDO::getPasswordHash, newHash)
+                .eq(AccountDO::getId, accountId)
+                .eq(AccountDO::getPasswordHash, expectedHash));
+    }
 }

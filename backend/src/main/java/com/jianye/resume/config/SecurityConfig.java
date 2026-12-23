@@ -6,9 +6,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 /**
  * 会话认证、接口访问权限和密码编码配置。
@@ -41,22 +44,47 @@ public class SecurityConfig {
     }
 
     /**
+     * 记录单实例中的登录会话，用于修改密码后让其他设备重新认证。
+     *
+     * @return 登录会话注册表
+     */
+    @Bean
+    public SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    /**
+     * 将容器的会话销毁事件传给注册表，及时清理退出或超时的会话。
+     *
+     * @return 会话事件发布器
+     */
+    @Bean
+    public HttpSessionEventPublisher sessionEventPublisher() {
+        return new HttpSessionEventPublisher();
+    }
+
+    /**
      * 保留默认的跨站请求防护，使用状态码向前端报告登录和退出结果。
      *
      * @param http 接口安全配置构建器
+     * @param sessions 当前实例的登录会话注册表
      * @return 接口安全过滤器链
      * @throws Exception 安全过滤器初始化失败
      */
     @Bean
-    public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    public SecurityFilterChain apiSecurity(HttpSecurity http, SessionRegistry sessions) throws Exception {
         return http
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/session").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register").anonymous()
                         .requestMatchers("/api/resumes", "/api/resumes/**", "/api/auth/legacy",
-                                "/api/account/profile").hasRole("USER")
+                                "/api/account/profile", "/api/account/password").hasRole("USER")
                         .anyRequest().denyAll())
+                .sessionManagement(config -> config.maximumSessions(-1)
+                        .sessionRegistry(sessions)
+                        .expiredSessionStrategy(event ->
+                                event.getResponse().setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .requestCache(cache -> cache.disable())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
                         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))

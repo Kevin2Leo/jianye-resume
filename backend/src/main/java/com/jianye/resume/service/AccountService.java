@@ -16,11 +16,18 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 public interface AccountService extends UserDetailsService {
 
     /**
+     * 获取注册与修改密码共用的长度要求。
+     *
+     * @return 当前环境的最短密码长度
+     */
+    int getPasswordMinLength();
+
+    /**
      * 使用手机号注册账号，数据库只保存密码摘要。
      *
      * @param phone 通过格式校验的手机号
      * @param password 用户设置的密码
-     * @throws BusinessException 手机号已被注册
+     * @throws BusinessException 手机号已被注册或密码不符合要求
      */
     void register(String phone, String password);
 
@@ -49,4 +56,15 @@ public interface AccountService extends UserDetailsService {
      * @param email 联系邮箱，空字符串表示清空
      */
     void updateContactEmail(UUID accountId, String email);
+
+    /**
+     * 校验原密码后更新当前账号的密码。
+     *
+     * @param accountId 认证主体中的账号标识
+     * @param currentPassword 原密码
+     * @param newPassword 新密码
+     * @param confirmPassword 再次输入的新密码
+     * @throws BusinessException 原密码错误、新密码无效或密码已被其他请求修改
+     */
+    void changePassword(UUID accountId, String currentPassword, String newPassword, String confirmPassword);
 }
