@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderInput, LogOut, Phone, UserRound } from 'lucide-react';
-import { claimLegacy, getProfile, signOut, updateProfile } from './api.js';
+import { claimLegacy, getProfile, signOut } from './api.js';
 import { authChannel } from './auth-channel.js';
 import { Dialog } from './Dialog.jsx';
+import { ProfileDialog } from './ProfileDialog.jsx';
 
 /** @import { WorkspaceProps, Notify } from './types' */
 
@@ -14,7 +15,6 @@ export function AccountMenu({ session, store, endSession, notify }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState(/** @type {{email: string} | null} */ (null));
-  const [profileError, setProfileError] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const menuRef = useRef(null);
   const { user, legacyCount } = session;
@@ -45,7 +45,6 @@ export function AccountMenu({ session, store, endSession, notify }) {
 
   const openProfile = async () => {
     setBusy(true);
-    setProfileError('');
     try {
       setProfile(await getProfile(session));
       setOpen(false);
@@ -54,28 +53,6 @@ export function AccountMenu({ session, store, endSession, notify }) {
         endSession('登录状态已变化，请重新登录');
       } else {
         notify('无法加载个人信息，请稍后重试');
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveProfile = async (event) => {
-    event.preventDefault();
-    if (busy) {
-      return;
-    }
-    setBusy(true);
-    setProfileError('');
-    try {
-      await updateProfile(session, profile.email.trim());
-      setProfile(null);
-      notify('个人信息已保存');
-    } catch (error) {
-      if (error.status === 401 || error.status === 403) {
-        endSession('登录状态已变化，请重新登录');
-      } else {
-        setProfileError(error.status === 400 ? '请检查邮箱格式' : '保存失败，请稍后重试');
       }
     } finally {
       setBusy(false);
@@ -154,45 +131,13 @@ export function AccountMenu({ session, store, endSession, notify }) {
         </div>
       )}
       {profile && (
-        <Dialog title="个人信息" onDismiss={() => setProfile(null)}>
-          <form className="account-profile" onSubmit={saveProfile}>
-            <label>
-              登录手机号
-              <input type="tel" value={user.phone} readOnly />
-            </label>
-            <label>
-              联系邮箱（选填）
-              <input
-                type="email"
-                autoComplete="email"
-                maxLength={254}
-                placeholder="请输入联系邮箱"
-                value={profile.email}
-                disabled={busy}
-                onChange={(event) => setProfile({ email: event.target.value })}
-              />
-            </label>
-            <p>邮箱仅用于个人联系，不用于登录。修改后不会更改简历中的联系方式。</p>
-            {profileError && (
-              <div className="auth-error" role="alert">
-                {profileError}
-              </div>
-            )}
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="outline"
-                disabled={busy}
-                onClick={() => setProfile(null)}
-              >
-                取消
-              </button>
-              <button type="submit" className="primary" disabled={busy}>
-                {busy ? '保存中…' : '保存'}
-              </button>
-            </div>
-          </form>
-        </Dialog>
+        <ProfileDialog
+          session={session}
+          initialEmail={profile.email}
+          endSession={endSession}
+          onDismiss={() => setProfile(null)}
+          notify={notify}
+        />
       )}
       {confirmation && (
         <Dialog

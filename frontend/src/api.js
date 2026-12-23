@@ -96,6 +96,15 @@ export const updateProfile = (session, email) =>
   request('/account/profile', { method: 'PUT', session, body: { email } });
 
 /**
+ * 修改当前登录账号的密码，保留输入中的首尾空白。
+ * @param {Session} session 当前登录会话。
+ * @param {{currentPassword: string, newPassword: string, confirmPassword: string}} values 改密表单。
+ * @returns {Promise<void>} 密码更新完成。
+ */
+export const changePassword = (session, values) =>
+  request('/account/password', { method: 'PUT', session, body: values });
+
+/**
  * @param {Session} session 要退出的会话。
  * @returns {Promise<void>} 服务端注销会话后完成。
  */

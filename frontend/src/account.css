@@ -257,11 +257,63 @@
 .account-list button:hover {
   background: var(--soft);
 }
-/* 登录手机号只读，联系邮箱可以单独修改或清空。 */
-.account-profile label {
+/* 个人资料与改密共用对话框，分别保存。 */
+.profile-options {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  background: var(--gray);
   margin-top: 18px;
+  border-radius: 10px;
+}
+.profile-options button {
+  border-radius: 7px;
+  color: #566762;
+  height: 36px;
+  font-weight: 500;
+}
+.profile-options [aria-pressed='true'] {
+  background: white;
+  color: var(--green);
+  box-shadow: 0 1px 4px #18332e17;
+  font-weight: 600;
+}
+.account-profile fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.account-profile label {
+  margin-top: 18px;
+  color: #334844;
+  font-size: 14px;
+  font-weight: 500;
+}
+.account-profile p,
+.profile-success {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #61716f;
+}
+.profile-success {
+  margin-top: 16px;
+  background: var(--soft);
+  color: #08614f;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.profile-password > div {
+  position: relative;
+}
+.profile-password input:not([type='hidden']) {
+  padding-right: 44px;
+}
+.profile-password .icon {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
 }
 .account-profile input[readonly] {
   background: var(--gray);
