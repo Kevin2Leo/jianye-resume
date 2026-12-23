@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createLibrary } from '../src/resumes.js';
 import { create, parseBackup } from '../src/data.js';
-import { getSession, resumeApi, signIn, signOut } from '../src/api.js';
+import { getSession, getProfile, updateProfile, resumeApi, signIn, signOut } from '../src/api.js';
 
 // 仅在独立开发环境创建两个临时账号。脚本自行管理会话，不读取浏览器 Cookie。
 const origin = new URL(process.argv[2] || 'http://127.0.0.1:5173');
@@ -38,6 +38,8 @@ const phone = `139${suffix}`;
 const password = crypto.randomUUID();
 const a = await signIn(phone, password, true);
 assert.equal(a.user.phone, phone);
+assert.equal((await getProfile(a)).email, '');
+await updateProfile(a, 'contact@example.org');
 const first = await start(a);
 assert.equal(first.snapshot().docs.length, 0);
 const original = create(true);
@@ -68,10 +70,11 @@ await assert.rejects(resumeApi(b).save(original, 0), { status: 404 });
 await assert.rejects(resumeApi(a).list(), { status: 403 });
 await signOut(b);
 const returning = await signIn(phone, password);
+assert.equal((await getProfile(returning)).email, 'contact@example.org');
 const saved = await resumeApi(returning).read(original.id);
 assert.equal(saved.document.trash, false);
 assert.equal(saved.revision, 3);
 await signOut(returning);
 process.stdout.write(
-  '联调通过，已覆盖手机号注册、登录、简历读写、回收站、还原、账号隔离、退出与重新登录。\n',
+  '联调通过，已覆盖手机号注册、登录、联系邮箱、简历读写、回收站、还原、账号隔离、退出与重新登录。\n',
 );

@@ -54,7 +54,7 @@ docker compose up -d --wait
 
 ### 2. 启动后端
 
-在设置变量的同一终端运行。Flyway 会自动执行 `backend/src/main/resources/db/migration/` 中的脚本，MySQL 需要先可用。
+在设置变量的同一终端运行。启动时 Flyway 自动执行 SQL 脚本和 Java 迁移，MySQL 需要先可用。
 
 ```powershell
 mvn -f backend/pom.xml spring-boot:run
@@ -69,9 +69,20 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-打开 [简页](http://127.0.0.1:5173/)。点击「注册账号」，输入邮箱和 10 至 128 位密码，注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角的头像菜单可查看邮箱和退出登录。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
+打开 [简页](http://127.0.0.1:5173/)。点击「注册账号」，输入 11 位中国大陆手机号和 10 至 128 位密码，注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角账号菜单显示脱敏手机号。进入「个人信息」可查看登录手机号，并填写、修改或清空联系邮箱。每份简历里的手机号和邮箱独立编辑。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
 
-## 旧版升级
+## 从邮箱登录升级到手机号登录
+
+[Flyway V3](backend/src/main/java/db/migration/V3__phone_login.java) 将手机号设为唯一登录标识。旧账号的标识、密码摘要、邮箱、简历及归属保持不变。邮箱降为可选联系字段，允许多个账号使用同一邮箱。
+
+升级前备份数据库，停止旧后端并确认旧用户要绑定的手机号。V3 允许尚未完成绑定的旧账号暂时保留空手机号。请在开放注册前，由管理员核实归属并按账号 UUID 补齐手机号。未绑定的旧账号暂时不能登录。不得根据简历上的联系方式自动绑定或创建新账号替代原账号。
+
+```sql
+-- 绑定前确认手机号未占用，执行后核对受影响行数为 1。两个问号分别为已核实的手机号和账号 UUID。
+UPDATE accounts SET phone = ? WHERE id = ? AND phone IS NULL;
+```
+
+## 旧版匿名简历升级
 
 1. 升级前备份数据库，确认旧版简历已同步。仅存在浏览器里的资料请先用旧版逐份导出 JSON。新版本保留旧的 `jianye.library.v1` 和 `jianye.library.v2` 数据，登录时不会读取或上传这些共享缓存。
 2. 停止旧版后端再启动新版。Flyway V2 将原简历表保留为 `legacy_resumes`，新建账号表和带归属约束的简历表。旧后端与新版表结构不兼容。
@@ -80,15 +91,17 @@ npm --prefix frontend run dev
 
 ## 数据与接口
 
-Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。登录邮箱不区分大小写，当前没有接入邮箱验证和找回密码。
+Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。账号只支持手机号和密码登录。手机号按 `1[3-9][0-9]{9}` 校验格式，目前不验证号码归属，不发送短信，也未接入密码找回。
 
 前端与后端通过同源 `/api` 通信。调用写接口前，先请求会话接口，保留 Cookie 并将返回的 `csrfToken` 放在 `X-CSRF-TOKEN` 请求头中。登录和退出会改变会话，后续写请求前需重新获取。前端还带上 `X-Jianye-Account` 校验旧标签页是否已切换账号，服务端只从当前认证身份获取简历所有者。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount}`，未登录时 `user` 为空 |
-| POST | `/api/auth/register` | JSON 提交 `{email, password}`，成功 201，邮箱重复 409 |
-| POST | `/api/auth/login` | 表单提交 `email` 和 `password`，成功 204，失败 401 |
+| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空 |
+| POST | `/api/auth/register` | JSON 提交 `{phone, password}`，成功 201，手机号重复 409 |
+| POST | `/api/auth/login` | 表单提交 `phone` 和 `password`，成功 204，失败 401 |
+| GET | `/api/account/profile` | 传入 `X-Jianye-Account`，读取本人联系邮箱 `{email}` |
+| PUT | `/api/account/profile` | 传入 `X-Jianye-Account` 和防跨站请求令牌，JSON 提交 `{email}`，空字符串表示清空，成功 204 |
 | POST | `/api/auth/logout` | 注销会话，成功 204 |
 | POST | `/api/auth/legacy` | 凭原匿名工作区 Cookie 迁入当前账号，返回 `{count}` |
 | GET | `/api/resumes` | 返回当前用户的 `[{id, revision}]`，含回收站 |
@@ -128,4 +141,4 @@ mvn -f backend/pom.xml package
 
 前端产物在 `frontend/dist/`，后端可执行 JAR 在 `backend/target/`。后端测试默认使用 H2 的 MySQL 兼容模式和随机 HTTP 端口，无需外部数据库。
 
-真实联调时请先将后端连接到独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本会创建两个随机测试账号和示例数据，验证注册、登录、读写、回收站、退出、重新登录及跨账号访问拒绝。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。
+真实联调时请先将后端连接到独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本会创建两个使用模拟手机号的测试账号和示例数据，验证注册、登录、读写、回收站、退出、重新登录及跨账号访问拒绝。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。

@@ -217,6 +217,32 @@ class ResumeApiTest {
     }
 
     @Test
+    @DisplayName("旧账号绑定手机号前不能通过邮箱登录，绑定后保留原密码、邮箱和简历")
+    void existingAccountKeepsItsResumesAfterBindingPhone() throws Exception {
+        try (var owner = new Browser(); var returning = new Browser()) {
+            owner.signUp(phone);
+            String path = "/resumes/" + id;
+            assertEquals(200, owner.send(path, change(0, false)).statusCode());
+            assertEquals(204, owner.send("/auth/logout", "").statusCode());
+            String email = "old@example.org";
+            // 模拟 V3 升级后旧账号尚未核实手机号的状态。
+            jdbc.sql("UPDATE accounts SET phone = NULL, email = ? WHERE id = ?")
+                    .params(email, owner.expected).update();
+            returning.session();
+            assertEquals(401, returning.login(email, password));
+            assertEquals(401, returning.login(phone, password));
+            jdbc.sql("UPDATE accounts SET phone = ? WHERE id = ? AND phone IS NULL")
+                    .params(phone, owner.expected).update();
+            assertEquals(204, returning.login(phone, password));
+            assertTrue(returning.session().contains(owner.expected));
+            returning.expected = owner.expected;
+            var profile = mapper.readTree(returning.send("/account/profile", null).body());
+            assertEquals(email, profile.get("email").asString());
+            assertEquals(200, returning.send(path, null).statusCode());
+        }
+    }
+
+    @Test
     @DisplayName("重复请求不会额外递增版本，旧版本不能覆盖新内容")
     void retriesConflictsAndRestores() throws Exception {
         try (var owner = new Browser()) {
