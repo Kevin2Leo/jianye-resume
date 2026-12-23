@@ -1,0 +1,140 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { FolderInput, LogOut, UserRound } from 'lucide-react';
+import { claimLegacy, signOut } from './api.js';
+import { authChannel } from './auth-channel.js';
+import { Dialog } from './Dialog.jsx';
+
+/** @import { WorkspaceProps, Notify } from './types' */
+
+/**
+ * 迁入旧版简历必须主动确认，未同步的草稿在退出前单独提醒。
+ * @param {WorkspaceProps & { notify: Notify }} props 当前账号与同步实例。
+ */
+export function AccountMenu({ session, store, endSession, notify }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState('');
+  const menuRef = useRef(null);
+  const { user, legacyCount } = session;
+  const isImport = confirmation === 'import';
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const handlePointerDown = (event) => {
+      if (!menuRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  async function runAction(action, confirmed = false) {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setConfirmation('');
+    try {
+      await store.sync();
+      if (store.snapshot().pending.length) {
+        if (action === 'import') {
+          notify('请先完成当前简历的同步');
+          return;
+        }
+        if (!confirmed) {
+          setConfirmation('logout');
+          return;
+        }
+      }
+      if (action === 'import') {
+        await claimLegacy(session);
+        window.location.reload();
+      } else {
+        await signOut(session);
+        authChannel?.postMessage('changed');
+        endSession();
+      }
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        endSession('登录已失效，请重新登录');
+        return;
+      }
+      notify(action === 'import' ? '未能迁入，请稍后重试' : '退出失败，请检查网络后重试');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="account-menu" ref={menuRef}>
+      <button
+        type="button"
+        className="account-avatar"
+        aria-label="账号菜单"
+        aria-expanded={open}
+        title={user.email}
+        onClick={() => setOpen(!open)}
+      >
+        {user.email.charAt(0).toUpperCase()}
+      </button>
+      {open && (
+        <div className="account-list">
+          <div>
+            <UserRound size={16} />
+            <span>{user.email}</span>
+          </div>
+          {legacyCount > 0 && (
+            <button type="button" disabled={busy} onClick={() => setConfirmation('import')}>
+              <FolderInput size={16} />
+              迁入旧版简历（{legacyCount}）
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => runAction('logout')}>
+            <LogOut size={16} />
+            退出登录
+          </button>
+        </div>
+      )}
+      {confirmation && (
+        <Dialog
+          title={isImport ? '迁入旧版简历' : '退出登录'}
+          onDismiss={() => setConfirmation('')}
+        >
+          {isImport ? (
+            <p>
+              将本浏览器原匿名工作区的 {legacyCount} 份简历（含回收站）迁入 {user.email}？
+              请确认均为本人简历，迁入后其他账号无法再次领取。
+            </p>
+          ) : (
+            <p>尚有未同步的编辑。退出后请保留此标签页，用原账号重新登录以继续同步。确认退出？</p>
+          )}
+          <div className="dialog-actions">
+            <button type="button" className="outline" onClick={() => setConfirmation('')}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => runAction(confirmation, true)}
+            >
+              {isImport ? '确认迁入' : '确认退出'}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

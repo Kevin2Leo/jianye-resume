@@ -1,136 +1,417 @@
-import React,{useRef,useState} from 'react'
-import {ChevronDown,ChevronUp,Plus,Camera,Eye,EyeOff,GripVertical,Trash2,ArrowUp,ArrowDown,Check,RotateCcw,UserRound,PenLine} from 'lucide-react'
-import {fields,types,defaults,fonts,themes,entry,section,reorder} from './data'
-import {icons} from './Paper'
-import {readPhoto} from './import'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Camera,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  UserRound,
+} from 'lucide-react';
+import {
+  BASIC_FIELDS,
+  SECTION_TYPES,
+  entry,
+  section,
+  reorder,
+  MAX_SECTIONS,
+  MAX_ITEMS,
+} from './data.js';
+import { SECTION_ICONS } from './section-icons.js';
+import { IconButton } from './IconButton.jsx';
+import { readPhoto } from './import.js';
 
-export function Btn({icon:Icon,label,size=17,...props}){
-  return <button title={label} aria-label={label} className="icon" {...props}><Icon size={size}/></button>
+/** @import { Resume, ResumeSection, EditResume, SelectSection, Notify } from './types' */
+
+/**
+ * @param {{
+ *   label: string,
+ *   value: string,
+ *   change: (value: string) => void,
+ *   placeholder?: string,
+ *   maxLength?: number
+ * }} props 文本输入项。
+ */
+function Field({ label, value, change, placeholder, maxLength = 100 }) {
+  return (
+    <label>
+      {label}
+      <input
+        maxLength={maxLength}
+        value={value}
+        placeholder={placeholder || `请输入${label}`}
+        onChange={(event) => change(event.target.value)}
+      />
+    </label>
+  );
 }
-function Field({label,value,change,placeholder,...props}){
-  return <label>{label}<input maxLength="100" value={value} placeholder={placeholder||'请输入'+label}
-    onChange={e=>change(e.target.value)} {...props}/></label>
-}
-function Basic({basic:b,update,notify}){
-  const [more,setMore]=useState(false)
-  const photo=useRef(null)
-  const field=k=><Field key={k} label={fields[k]} value={b[k]||''} change={v=>update({...b,[k]:v})}/>
-  return <div className="basic-form">
-    <div className="primary-fields">
-      <div>{field('name')}{field('role')}</div>
-      <div className="photo">
-        <button className="face" title="更换证件照" onClick={()=>photo.current.click()}>
-          {b.photo?<img src={b.photo} alt="证件照"/>:<UserRound size={34}/>}
-          <span><Camera size={15}/>{b.photo?'更换':'上传'}</span>
-        </button>
-        {b.photo&&<Btn icon={Trash2} label="移除照片" size={15} onClick={()=>update({...b,photo:''})}/>}
-        <input hidden type="file" accept="image/png,image/jpeg,image/webp" ref={photo} onChange={async e=>{
-          const file=e.target.files[0]
-          e.target.value=''
-          if(!file)return
-          try{update({...b,photo:await readPhoto(file)})}catch{notify('请选择 12 MB 以内的有效照片')}
-        }}/>
-      </div>
-    </div>
-    <div className="grid">{Object.keys(fields).slice(2,more?undefined:6).map(field)}</div>
-    <button className="link" onClick={()=>setMore(!more)}>{more?<ChevronUp size={16}/>:<Plus size={16}/>}{more?'收起更多信息':'添加更多信息'}</button>
-  </div>
-}
-function Items({s,update,remove}){
-  const [,title,role]=types[s.type]
-  function edit(id,patch){update({items:s.items.map(i=>i.id===id?{...i,...patch}:i)})}
-  return <div className="items">
-    <div className="row">
-      <Field label="模块名称" value={s.name} maxLength="40" change={name=>update({name})}/>
-      <Btn icon={Trash2} label="移除模块" onClick={remove}/>
-    </div>
-    {s.items.map((item,i)=><div className="item" key={item.id}>
-      <div className="row">
-        <strong>第 {i+1} 条</strong>
-        <Btn icon={ArrowUp} label="上移条目" disabled={!i} onClick={()=>update({items:reorder(s.items,i,i-1)})}/>
-        <Btn icon={ArrowDown} label="下移条目" disabled={i===s.items.length-1} onClick={()=>update({items:reorder(s.items,i,i+1)})}/>
-        <Btn icon={Trash2} label="移除条目" onClick={()=>update({items:s.items.filter(v=>v!==item)})}/>
-      </div>
-      {title&&<>
-        <Field label={title} value={item.title} change={title=>edit(item.id,{title})}/>
-        <div className="grid">
-          <Field label={role} value={item.role} change={role=>edit(item.id,{role})}/>
-          <Field label="起止时间" placeholder="2024.09 - 至今" value={item.period} change={period=>edit(item.id,{period})}/>
+
+/**
+ * @param {{
+ *   basic: Resume['basic'],
+ *   update: (value: Resume['basic']) => void,
+ *   notify: Notify
+ * }} props 基本信息和照片。
+ */
+function Basic({ basic, update, notify }) {
+  const [more, setMore] = useState(false);
+  const photo = useRef(null);
+  const [file, setFile] = useState(/** @type {File | null} */ (null));
+
+  // 读取照片期间用户仍可编辑姓名等字段，合并时应以最新表单为准。
+  const latest = useRef({ basic, update, notify });
+  useLayoutEffect(() => {
+    latest.current = { basic, update, notify };
+  }, [basic, update, notify]);
+  useEffect(() => {
+    if (!file) {
+      return undefined;
+    }
+    let active = true;
+    readPhoto(file)
+      .then((source) => {
+        if (active) {
+          latest.current.update({ ...latest.current.basic, photo: source });
+          setFile(null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          latest.current.notify('请选择 12 MB 以内的有效照片');
+          setFile(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [file]);
+  const field = (key) => (
+    <Field
+      key={key}
+      label={BASIC_FIELDS[key]}
+      value={basic[key] || ''}
+      change={(value) => update({ ...basic, [key]: value })}
+    />
+  );
+  return (
+    <div className="basic-form">
+      <div className="primary-fields">
+        <div>
+          {field('name')}
+          {field('role')}
         </div>
-      </>}
-      <label>详细描述<textarea rows={6} maxLength={60000} value={item.text} placeholder="输入内容，换行分段" onChange={e=>edit(item.id,{text:e.target.value})}/></label>
-    </div>)}
-    <button className="add-item" onClick={()=>update({items:[...s.items,entry()]})}><Plus size={16}/>添加一条</button>
-  </div>
-}
-export function Content({doc,change,open,select,notify}){
-  const [adding,setAdding]=useState(false)
-  const [drag,setDrag]=useState(null)
-  const sections=doc.sections
-  function move(i,j){if(i!==null&&i!==j)change({sections:reorder(sections,i,j)})}
-  return <>
-    <div className="panel-title"><h2>简历内容</h2><button className="link" onClick={()=>setAdding(!adding)}><Plus size={17}/>添加模块</button></div>
-    {adding&&<div className="module-picker">{Object.entries(types).map(([k,[name]])=>
-      <button key={k} onClick={()=>{
-        const item=section(k)
-        change({sections:[...sections,item]})
-        setAdding(false)
-        select(item.id)
-      }}>{name}</button>)}</div>}
-    {[{name:'基本信息',type:'basic',id:'basic'},...sections].map((s,index)=>{
-      const active=open===s.id,Icon=icons[s.type],i=index-1
-      const update=patch=>change({sections:sections.map(m=>m===s?{...s,...patch}:m)})
-      const Chevron=active?ChevronUp:ChevronDown
-      return <section key={s.id} id={'edit-'+s.id} className={'module '+(active?'active ':'')+(s.hidden?'muted':'')}
-        onDragOver={e=>{if(index&&drag!==null)e.preventDefault()}} onDrop={e=>{if(index){e.preventDefault();move(drag,i);setDrag(null)}}}>
-        <div className="module-title">
-          <button className="expand" aria-expanded={active} onClick={()=>select(active?null:s.id)}>
-            <Icon size={19}/>{s.name||'未命名模块'}
+        <div className="photo">
+          <button
+            type="button"
+            className="face"
+            title="更换证件照"
+            onClick={() => photo.current.click()}
+          >
+            {basic.photo ? <img src={basic.photo} alt="证件照" /> : <UserRound size={34} />}
+            <span>
+              <Camera size={15} />
+              {basic.photo ? '更换' : '上传'}
+            </span>
           </button>
-          {!!index&&<>
-            <button className="icon handle" title="拖动排序，或用方向键调整" draggable
-              onDragStart={e=>{setDrag(i);e.dataTransfer.setData('text/plain',s.id)}} onDragEnd={()=>setDrag(null)}
-              onKeyDown={e=>{if(e.key==='ArrowUp'&&i>0)move(i,i-1);if(e.key==='ArrowDown'&&i<sections.length-1)move(i,i+1)}}>
-              <GripVertical size={17}/>
-            </button>
-            {active&&<>
-              <Btn icon={ArrowUp} label="上移模块" disabled={!i} onClick={()=>move(i,i-1)}/>
-              <Btn icon={ArrowDown} label="下移模块" disabled={i===sections.length-1} onClick={()=>move(i,i+1)}/>
-            </>}
-            <Btn icon={s.hidden?EyeOff:Eye} label={s.hidden?'显示模块':'隐藏模块'} onClick={()=>update({hidden:!s.hidden})}/>
-          </>}
-          <Btn icon={Chevron} label={active?'收起':'展开'} onClick={()=>select(active?null:s.id)}/>
+          {basic.photo && (
+            <IconButton
+              icon={Trash2}
+              label="移除照片"
+              size={15}
+              onClick={() => {
+                setFile(null);
+                update({ ...basic, photo: '' });
+              }}
+            />
+          )}
+          <input
+            hidden
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            ref={photo}
+            onChange={(event) => {
+              const { target } = event;
+              setFile(target.files[0] ?? null);
+              target.value = '';
+            }}
+          />
         </div>
-        {active&&(index?<Items s={s} update={update} remove={()=>{change({sections:sections.filter(v=>v!==s)});select(null);notify('模块已移除，可从顶部撤销')}}/>:
-          <Basic basic={doc.basic} update={basic=>change({basic})} notify={notify}/>)}
-      </section>
-    })}
-  </>
-}
-export function Templates({style,update}){
-  return <><div className="panel-title"><h2>简历模板</h2></div>
-    <div className="templates">{Object.entries(themes).map(([k,title])=>
-      <button key={k} className={style.theme===k?'chosen':''} onClick={()=>update({theme:k})}>
-        <div className={'mini '+k} style={{'--ink':style.color}}>
-          <header><b>林知夏</b><small>求职意向 · 产品经理</small></header>
-          {['教育背景','工作经历','项目经历'].map(label=><div key={label}><b>{label}</b><p/><p/><p/></div>)}
-        </div>
-        {title}{style.theme===k&&<Check size={16}/>}
-      </button>)}</div></>
-}
-export function Styles({style,update}){
-  return <><div className="panel-title"><h2>排版样式</h2><button className="link" onClick={()=>update({...defaults,theme:style.theme})}><RotateCcw size={15}/>恢复默认</button></div>
-    <div className="settings">
-      <h3>主题色</h3>
-      <div className="colors">
-        {['#106454','#244459','#265bae','#7454a1','#ab4144','#985422','#242629'].map(color=>
-          <button key={color} title={color} style={{background:color}} onClick={()=>update({color})}>{style.color===color&&<Check size={16}/>}</button>)}
-        <label title="自定义颜色"><PenLine size={15}/><input type="color" value={style.color} onChange={e=>update({color:e.target.value})}/></label>
       </div>
-      <label>简历字体<select value={style.font} onChange={e=>update({font:Number(e.target.value)})}>{fonts.map((v,i)=><option key={v} value={i}>{v}</option>)}</select></label>
-      {[['size','正文字号',12,19,1],['line','行高',1.2,2.3,0.1],['gap','模块间距',10,42,1],['margin','左右边距',24,70,1]].map(([k,name,min,max,step])=>
-        <label key={k}><span>{name}<b>{style[k]}{k==='line'?' 倍':' px'}</b></span>
-          <input type="range" min={min} max={max} step={step} value={style[k]} onChange={e=>update({[k]:Number(e.target.value)})}/></label>)}
+      <div className="grid">
+        {Object.keys(BASIC_FIELDS)
+          .slice(2, more ? undefined : 6)
+          .map(field)}
+      </div>
+      <button type="button" className="link" onClick={() => setMore(!more)}>
+        {more ? <ChevronUp size={16} /> : <Plus size={16} />}
+        {more ? '收起更多信息' : '添加更多信息'}
+      </button>
     </div>
-  </>
+  );
+}
+
+/**
+ * 模块类型决定条目的字段名称，纯文本条目省略标题和时间输入框。
+ * @param {{
+ *   moduleData: ResumeSection,
+ *   update: (patch: Partial<ResumeSection>) => void,
+ *   remove: () => void
+ * }} props 模块及编辑操作。
+ */
+function Items({ moduleData, update, remove }) {
+  const [, titleLabel, roleLabel] = SECTION_TYPES[moduleData.type];
+  function edit(id, patch) {
+    update({
+      items: moduleData.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    });
+  }
+  return (
+    <div className="items">
+      <div className="row">
+        <Field
+          label="模块名称"
+          value={moduleData.name}
+          maxLength={40}
+          change={(name) => update({ name })}
+        />
+        <IconButton icon={Trash2} label="移除模块" onClick={remove} />
+      </div>
+      {moduleData.items.map((item, index) => (
+        <div className="item" key={item.id}>
+          <div className="row">
+            <strong>第 {index + 1} 条</strong>
+            <IconButton
+              icon={ArrowUp}
+              label="上移条目"
+              disabled={!index}
+              onClick={() => update({ items: reorder(moduleData.items, index, index - 1) })}
+            />
+            <IconButton
+              icon={ArrowDown}
+              label="下移条目"
+              disabled={index === moduleData.items.length - 1}
+              onClick={() => update({ items: reorder(moduleData.items, index, index + 1) })}
+            />
+            <IconButton
+              icon={Trash2}
+              label="移除条目"
+              onClick={() =>
+                update({ items: moduleData.items.filter((entryItem) => entryItem.id !== item.id) })
+              }
+            />
+          </div>
+          {titleLabel && (
+            <>
+              <Field
+                label={titleLabel}
+                value={item.title}
+                change={(title) => edit(item.id, { title })}
+              />
+              <div className="grid">
+                <Field
+                  label={roleLabel}
+                  value={item.role}
+                  change={(role) => edit(item.id, { role })}
+                />
+                <Field
+                  label="起止时间"
+                  placeholder="2024.09 - 至今"
+                  value={item.period}
+                  change={(period) => edit(item.id, { period })}
+                />
+              </div>
+            </>
+          )}
+          <label>
+            详细描述
+            <textarea
+              rows={6}
+              maxLength={60000}
+              value={item.text}
+              placeholder="输入内容，换行分段"
+              onChange={(event) => edit(item.id, { text: event.target.value })}
+            />
+          </label>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="add-item"
+        disabled={moduleData.items.length >= MAX_ITEMS}
+        onClick={() => update({ items: [...moduleData.items, entry()] })}
+      >
+        <Plus size={16} />
+        添加一条
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 基本信息固定在最上方，拖动与键盘排序均直接使用正文模块的下标。
+ * @param {{
+ *   doc: Resume,
+ *   change: EditResume,
+ *   open: string | null,
+ *   select: SelectSection,
+ *   notify: Notify
+ * }} props 编辑器数据和操作。
+ */
+export function Content({ doc, change, open, select, notify }) {
+  const [adding, setAdding] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const { sections } = doc;
+  const basicOpen = open === 'basic';
+
+  function move(from, to) {
+    if (from === null) {
+      return;
+    }
+    const sorted = reorder(sections, from, to);
+    if (sorted !== sections) {
+      change({ sections: sorted });
+    }
+  }
+  function addSection(type) {
+    const item = section(type);
+    change({ sections: [...sections, item] });
+    setAdding(false);
+    select(item.id);
+  }
+  function removeSection(id) {
+    change({ sections: sections.filter((item) => item.id !== id) });
+    select(null);
+    notify('模块已移除，可从顶部撤销');
+  }
+  const toggleBasic = () => select(basicOpen ? null : 'basic');
+  return (
+    <>
+      <div className="panel-title">
+        <h2>简历内容</h2>
+        <button
+          type="button"
+          className="link"
+          disabled={sections.length >= MAX_SECTIONS}
+          aria-expanded={adding}
+          onClick={() => setAdding(!adding)}
+        >
+          <Plus size={17} />
+          添加模块
+        </button>
+      </div>
+      {adding && (
+        <div className="module-picker">
+          {Object.entries(SECTION_TYPES).map(([type, [name]]) => (
+            <button type="button" key={type} onClick={() => addSection(type)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      <section id="edit-basic" className={basicOpen ? 'module active' : 'module'}>
+        <div className="module-title">
+          <button type="button" className="expand" aria-expanded={basicOpen} onClick={toggleBasic}>
+            <UserRound size={19} />
+            基本信息
+          </button>
+          <IconButton
+            icon={basicOpen ? ChevronUp : ChevronDown}
+            label={basicOpen ? '收起' : '展开'}
+            onClick={toggleBasic}
+          />
+        </div>
+        {basicOpen && (
+          <Basic basic={doc.basic} update={(basic) => change({ basic })} notify={notify} />
+        )}
+      </section>
+      {sections.map((moduleData, index) => {
+        const { id, type, name, hidden } = moduleData;
+        const active = open === id;
+        const Icon = SECTION_ICONS[type];
+        const update = (patch) =>
+          change({
+            sections: sections.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+          });
+        const toggle = () => select(active ? null : id);
+        const handleKeyDown = (event) => {
+          if (!['ArrowUp', 'ArrowDown'].includes(event.key)) {
+            return;
+          }
+          event.preventDefault();
+          move(index, event.key === 'ArrowUp' ? index - 1 : index + 1);
+        };
+        return (
+          <section
+            key={id}
+            id={`edit-${id}`}
+            className={`module${active ? ' active' : ''}${hidden ? ' muted' : ''}`}
+            onDragOver={(event) => {
+              if (drag !== null) {
+                event.preventDefault();
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              move(drag, index);
+              setDrag(null);
+            }}
+          >
+            <div className="module-title">
+              <button type="button" className="expand" aria-expanded={active} onClick={toggle}>
+                <Icon size={19} />
+                {name || '未命名模块'}
+              </button>
+              <button
+                type="button"
+                className="icon handle"
+                title="拖动排序，或用方向键调整"
+                draggable
+                onDragStart={(event) => {
+                  setDrag(index);
+                  event.dataTransfer.setData('text/plain', id);
+                }}
+                onDragEnd={() => setDrag(null)}
+                onKeyDown={handleKeyDown}
+              >
+                <GripVertical size={17} />
+              </button>
+              {active && (
+                <>
+                  <IconButton
+                    icon={ArrowUp}
+                    label="上移模块"
+                    disabled={index === 0}
+                    onClick={() => move(index, index - 1)}
+                  />
+                  <IconButton
+                    icon={ArrowDown}
+                    label="下移模块"
+                    disabled={index === sections.length - 1}
+                    onClick={() => move(index, index + 1)}
+                  />
+                </>
+              )}
+              <IconButton
+                icon={hidden ? EyeOff : Eye}
+                label={hidden ? '显示模块' : '隐藏模块'}
+                onClick={() => update({ hidden: !hidden })}
+              />
+              <IconButton
+                icon={active ? ChevronUp : ChevronDown}
+                label={active ? '收起' : '展开'}
+                onClick={toggle}
+              />
+            </div>
+            {active && (
+              <Items moduleData={moduleData} update={update} remove={() => removeSection(id)} />
+            )}
+          </section>
+        );
+      })}
+    </>
+  );
 }
