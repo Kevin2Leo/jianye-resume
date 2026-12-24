@@ -1,9 +1,5 @@
 package com.jianye.resume.service.impl;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.UUID;
 
 import com.jianye.resume.cache.LocalSmsInbox;
@@ -12,6 +8,7 @@ import com.jianye.resume.entity.AccountDO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.mapper.AccountMapper;
 import com.jianye.resume.security.LoginUser;
+import com.jianye.resume.security.SmsCredentialVersion;
 import com.jianye.resume.service.AccountService;
 import com.jianye.resume.service.PasswordResetService;
 import org.springframework.security.core.session.SessionInformation;
@@ -57,7 +54,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     @Override
     public void requestCode(String phone, String clientIp) {
         AccountDO account = accountMapper.getByPhone(phone);
-        inbox.sendReset(phone, clientIp, version(account));
+        inbox.sendReset(phone, clientIp, SmsCredentialVersion.of(account));
     }
 
     /** {@inheritDoc} */
@@ -68,7 +65,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
             throw new BusinessException(BusinessException.Reason.INVALID_NEW_PASSWORD);
         }
         AccountDO account = accountMapper.getByPhone(request.phone());
-        if (!inbox.consumeReset(request.phone(), version(account), request.code()) || account == null) {
+        if (!inbox.consumeReset(request.phone(), SmsCredentialVersion.of(account), request.code()) || account == null) {
             throw new BusinessException(BusinessException.Reason.INVALID_SMS_CODE);
         }
         String newHash = passwordEncoder.encode(request.newPassword());
@@ -78,19 +75,5 @@ public class PasswordResetServiceImpl implements PasswordResetService {
         // 找回时没有可保留的登录会话，原设备下一次访问必须重新认证。
         LoginUser user = new LoginUser(UUID.fromString(account.getId()), account.getPhone(), newHash);
         sessions.getAllSessions(user, false).forEach(SessionInformation::expireNow);
-    }
-
-    /** 使用凭据的指纹绑定验证码，密码变更后旧验证码不再有效。 */
-    private String version(AccountDO account) {
-        if (account == null) {
-            return "";
-        }
-        String value = account.getId() + ":" + account.getPasswordHash();
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("当前运行环境不支持 SHA-256", exception);
-        }
     }
 }

@@ -11,6 +11,12 @@ import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.DelegatingSecurityContextRepository;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 /**
@@ -64,6 +70,27 @@ public class SecurityConfig {
     }
 
     /**
+     * 密码登录和验证码登录使用相同的会话存储。
+     *
+     * @return 请求和会话共享的认证上下文仓库
+     */
+    @Bean
+    public SecurityContextRepository securityContextRepository() {
+        return new DelegatingSecurityContextRepository(new RequestAttributeSecurityContextRepository(),
+                new HttpSessionSecurityContextRepository());
+    }
+
+    /**
+     * 两种登录方式都在认证成功后刷新防跨站请求令牌。
+     *
+     * @return 基于会话的令牌仓库
+     */
+    @Bean
+    public CsrfTokenRepository csrfTokenRepository() {
+        return new HttpSessionCsrfTokenRepository();
+    }
+
+    /**
      * 保留默认的跨站请求防护，使用状态码向前端报告登录和退出结果。
      *
      * @param http 接口安全配置构建器
@@ -74,10 +101,13 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain apiSecurity(HttpSecurity http, SessionRegistry sessions) throws Exception {
         return http
+                .securityContext(config -> config.securityContextRepository(securityContextRepository()))
+                .csrf(config -> config.csrfTokenRepository(csrfTokenRepository()))
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/session").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/register/code",
+                                "/api/auth/login/code", "/api/auth/login/sms",
                                 "/api/auth/password-reset/code", "/api/auth/password-reset").anonymous()
                         .requestMatchers("/api/resumes", "/api/resumes/**", "/api/auth/legacy",
                                 "/api/account/profile", "/api/account/password").hasRole("USER")

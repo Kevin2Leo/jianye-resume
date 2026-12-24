@@ -8,6 +8,7 @@ import com.jianye.resume.entity.AccountDO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.mapper.AccountMapper;
 import com.jianye.resume.security.LoginUser;
+import com.jianye.resume.security.SmsCredentialVersion;
 import com.jianye.resume.service.AccountService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
@@ -30,7 +31,7 @@ public class AccountServiceImpl implements AccountService {
     /** 与登录认证共用的密码编码器。 */
     private final PasswordEncoder passwordEncoder;
 
-    /** 注册验证码与找回密码验证码使用不同的 Redis 键。 */
+    /** 各用途的验证码使用独立的 Redis 键。 */
     private final LocalSmsInbox inbox;
 
     /** 新设置的密码需满足当前环境的最短长度，已注册账号仍能使用原密码登录。 */
@@ -100,6 +101,27 @@ public class AccountServiceImpl implements AccountService {
         } catch (DuplicateKeyException exception) {
             throw new BusinessException(BusinessException.Reason.PHONE_REGISTERED, exception);
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void requestLoginCode(String phone, String clientIp) {
+        AccountDO account = accountMapper.getByPhone(phone);
+        inbox.sendLogin(phone, clientIp, SmsCredentialVersion.of(account));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public LoginUser authenticateByCode(String phone, String code) {
+        AccountDO account = accountMapper.getByPhone(phone);
+        // 未注册、输错和过期使用相同的错误响应，不能通过登录接口查询号码是否存在。
+        if (!inbox.consumeLogin(phone, SmsCredentialVersion.of(account), code)
+                || account == null || !phone.equals(account.getPhone())) {
+            throw new BusinessException(BusinessException.Reason.INVALID_SMS_CODE);
+        }
+        LoginUser user = new LoginUser(UUID.fromString(account.getId()), phone, account.getPasswordHash());
+        user.eraseCredentials();
+        return user;
     }
 
     /** {@inheritDoc} */

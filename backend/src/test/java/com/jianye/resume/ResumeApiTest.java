@@ -137,6 +137,22 @@ class ResumeApiTest {
             return send("/auth/login", "phone=" + number + "&password=" + secret).statusCode();
         }
 
+        HttpResponse<String> requestLoginCode(String number) throws Exception {
+            return send("/auth/login/code", "{\"phone\":\"" + number + "\"}");
+        }
+
+        int loginByCode(String number, String code) throws Exception {
+            return send("/auth/login/sms", """
+                    {"phone":"%s","code":"%s"}
+                    """.formatted(number, code)).statusCode();
+        }
+
+        String sessionId() {
+            return cookies.getCookieStore().getCookies().stream()
+                    .filter(cookie -> "JIANYE_SESSION".equals(cookie.getName()))
+                    .findFirst().orElseThrow().getValue();
+        }
+
         int changePassword(String current, String next, String confirm) throws Exception {
             String body = """
                     {"currentPassword":"%s","newPassword":"%s","confirmPassword":"%s"}
@@ -268,6 +284,98 @@ class ResumeApiTest {
         try (var browser = new Browser()) {
             assertFalse(mapper.readTree(browser.session()).get("localSmsEnabled").asBoolean());
             assertEquals(503, browser.register(phone, TEST_PASSWORD, REGISTRATION_CODE));
+        }
+    }
+
+    @Test
+    @DisplayName("验证码登录需匿名会话和防跨站令牌，未知号码不投递短信也不创建账号")
+    void smsLoginRequiresRegisteredPhoneAndCsrf() throws Exception {
+        try (var browser = new Browser()) {
+            assertEquals(403, browser.requestLoginCode(phone).statusCode());
+            assertEquals(403, browser.loginByCode(phone, "012345"));
+            browser.session();
+            assertEquals(400, browser.requestLoginCode("invalid").statusCode());
+            assertEquals(400, browser.loginByCode("invalid", "012345"));
+            assertEquals(400, browser.loginByCode(phone, "12345"));
+            assertEquals(400, browser.loginByCode(phone, "12345A"));
+            assertEquals(400, browser.send("/auth/login/sms", "{\"phone\":\"" + phone + "\"}").statusCode());
+            var result = browser.requestLoginCode(phone);
+            assertEquals(204, result.statusCode());
+            assertTrue(result.body().isEmpty());
+            verify(inbox).sendLogin(eq(phone), anyString(), eq(""));
+            assertEquals(422, browser.loginByCode(phone, "012345"));
+            assertEquals(401, browser.send("/resumes", null).statusCode());
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM accounts WHERE phone = ?")
+                    .param(phone).query(Integer.class).single());
+            browser.signUp(phone);
+            assertEquals(403, browser.requestLoginCode(phone).statusCode());
+            assertEquals(403, browser.loginByCode(phone, "012345"));
+        }
+    }
+
+    @Test
+    @DisplayName("验证码登录轮换会话并保留账号归属，退出后不能复用验证码")
+    void smsLoginRotatesSessionAndKeepsAccount() throws Exception {
+        String code = "012345";
+        String path = "/resumes/" + id;
+        String otherPhone = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        try (var owner = new Browser(); var other = new Browser(); var browser = new Browser()) {
+            owner.signUp(phone);
+            other.signUp(otherPhone);
+            assertEquals(200, owner.send(path, change(0, false)).statusCode());
+            browser.session();
+            var result = browser.requestLoginCode(" " + phone + " ");
+            assertEquals(204, result.statusCode());
+            assertTrue(result.body().isEmpty());
+            var version = ArgumentCaptor.forClass(String.class);
+            verify(inbox).sendLogin(eq(phone), anyString(), version.capture());
+            assertFalse(version.getValue().isBlank());
+            when(inbox.consumeLogin(phone, version.getValue(), code)).thenReturn(true, false);
+            assertEquals(422, browser.loginByCode(otherPhone, code));
+            assertEquals(422, browser.loginByCode(phone, "123456"));
+            assertEquals(422, browser.resetPassword(phone, code, "654321", "654321"));
+            assertEquals(401, browser.send(path, null).statusCode());
+            String previousId = browser.sessionId();
+            assertEquals(204, browser.loginByCode(" " + phone + " ", code));
+            assertNotEquals(previousId, browser.sessionId());
+            // 认证前的防跨站请求令牌不得再用于写操作。
+            assertEquals(403, browser.send("/auth/logout", "").statusCode());
+            assertEquals(owner.expected, mapper.readTree(browser.session()).get("user").get("id").asString());
+            browser.expected = other.expected;
+            assertEquals(403, browser.send(path, null).statusCode());
+            browser.expected = owner.expected;
+            assertEquals(200, browser.send(path, null).statusCode());
+            assertEquals(404, other.send(path, null).statusCode());
+            assertEquals(204, browser.send("/auth/logout", "").statusCode());
+            browser.session();
+            assertEquals(422, browser.loginByCode(phone, code));
+            assertEquals(204, browser.login(phone, TEST_PASSWORD));
+        }
+    }
+
+    @Test
+    @DisplayName("修改密码会使其他设备的验证码登录会话和未使用的旧验证码失效")
+    void passwordChangeExpiresSmsSessionsAndPendingCodes() throws Exception {
+        String code = "045678";
+        try (var owner = new Browser(); var device = new Browser(); var pending = new Browser()) {
+            owner.signUp(phone);
+            device.session();
+            pending.session();
+            assertEquals(204, device.requestLoginCode(phone).statusCode());
+            var version = ArgumentCaptor.forClass(String.class);
+            verify(inbox).sendLogin(eq(phone), anyString(), version.capture());
+            when(inbox.consumeLogin(phone, version.getValue(), code)).thenReturn(true);
+            assertEquals(204, device.loginByCode(phone, code));
+            device.session();
+            device.expected = owner.expected;
+            assertEquals(200, device.send("/account/profile", null).statusCode());
+            assertEquals(204, pending.requestLoginCode(phone).statusCode());
+            String pendingCode = "089012";
+            when(inbox.consumeLogin(phone, version.getValue(), pendingCode)).thenReturn(true);
+            assertEquals(204, owner.changePassword(TEST_PASSWORD, "654321", "654321"));
+            assertEquals(401, device.send("/resumes", null).statusCode());
+            assertEquals(422, pending.loginByCode(phone, pendingCode));
+            assertEquals(200, owner.send("/resumes", null).statusCode());
         }
     }
 

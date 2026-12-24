@@ -25,7 +25,7 @@ public interface AccountService extends UserDetailsService {
     /**
      * 查询本机模拟短信是否可用。
      *
-     * @return 是否启用注册和找回密码的模拟短信
+     * @return 是否启用注册、登录和找回密码的模拟短信
      */
     boolean isLocalSmsEnabled();
 
@@ -46,6 +46,24 @@ public interface AccountService extends UserDetailsService {
      * @throws BusinessException 验证码无效、短信服务不可用、手机号被占用或密码不符合要求
      */
     void register(String phone, String code, String password);
+
+    /**
+     * 向已注册的手机号发送登录验证码，未知号码仅参与限流。
+     *
+     * @param phone 登录手机号
+     * @param clientIp 请求来源地址
+     */
+    void requestLoginCode(String phone, String clientIp);
+
+    /**
+     * 校验当前手机号的登录验证码，不自动创建账号。
+     *
+     * @param phone 登录手机号
+     * @param code 六位登录验证码
+     * @return 通过校验的账号主体，不包含密码和验证码
+     * @throws BusinessException 验证码无效或短信服务不可用
+     */
+    LoginUser authenticateByCode(String phone, String code);
 
     /**
      * 按唯一登录手机号查找认证主体。

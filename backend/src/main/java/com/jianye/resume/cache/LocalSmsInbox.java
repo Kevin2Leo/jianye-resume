@@ -21,8 +21,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class LocalSmsInbox {
 
-    /** 两个场景使用独立的收件箱、冷却时间和错误计数。 */
+    /** 注册、登录和找回密码分别使用独立的收件箱、冷却时间和错误计数。 */
     private static final String REGISTER_PREFIX = "jianye:local:register:";
+    private static final String LOGIN_PREFIX = "jianye:local:login:";
     private static final String RESET_PREFIX = "jianye:local:reset:";
     private static final String REGISTER_VERSION = "register";
     private static final Set<String> LOCAL_HOSTS = Set.of("127.0.0.1", "::1", "localhost");
@@ -80,7 +81,7 @@ public class LocalSmsInbox {
     }
 
     /**
-     * 返回注册和找回密码共用的本地短信开关。
+     * 返回注册、登录和找回密码共用的本地短信开关。
      *
      * @return 当前环境是否允许模拟短信
      */
@@ -111,7 +112,30 @@ public class LocalSmsInbox {
     }
 
     /**
-     * 为已注册账号生成并投递六位验证码。
+     * 只向已注册的手机号投递登录验证码。
+     *
+     * @param phone 登录手机号
+     * @param clientIp 请求来源地址
+     * @param version 账号凭据版本，未注册手机号传空字符串
+     */
+    public void sendLogin(String phone, String clientIp, String version) {
+        send(LOGIN_PREFIX, phone, clientIp, version);
+    }
+
+    /**
+     * 核销本次登录验证码，其他用途的验证码不能用于登录。
+     *
+     * @param phone 登录手机号
+     * @param version 当前账号凭据版本
+     * @param code 用户输入的验证码
+     * @return 是否核销成功
+     */
+    public boolean consumeLogin(String phone, String version, String code) {
+        return execute(CONSUME, List.of(LOGIN_PREFIX + phone), version, code);
+    }
+
+    /**
+     * 为已注册账号生成并投递六位找回密码验证码。
      *
      * @param phone 登录手机号
      * @param clientIp 请求来源地址
