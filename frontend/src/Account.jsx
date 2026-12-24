@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react';
-import { getSession, resumeApi, signIn } from './api.js';
+import { getSession, resumeApi, signIn, signInByCode } from './api.js';
 import { createLibrary } from './resumes.js';
 import { authChannel } from './auth-channel.js';
 import { PhoneFields } from './PhoneFields.jsx';
@@ -54,15 +54,15 @@ function Cover() {
 }
 
 /**
- * 登录和注册复用手机号输入，切换时通过密码框的 key 清空已有密码。
+ * 登录与注册保留已输入的手机号，切换方式时清空密码、验证码和上次错误提示。
  * @param {object} props 登录和注册选项。
  * @param {(session: Session) => void} props.onSession 登录成功回调。
  * @param {string} props.notice 会话失效提示。
  * @param {number} props.passwordMinLength 后端要求的最短注册密码长度。
- * @param {boolean} props.localSmsEnabled 是否显示注册和找回密码入口。
+ * @param {boolean} props.localSmsEnabled 是否开放验证码登录、注册和找回密码。
  */
 function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
-  const [register, setRegister] = useState(false);
+  const [mode, setMode] = useState(/** @type {'password' | 'sms' | 'register'} */ ('password'));
   const [recovering, setRecovering] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -70,7 +70,16 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [phone, setPhone] = useState('');
+  const register = mode === 'register';
+  const sms = mode === 'sms';
   const actionLabel = register ? '注册并登录' : '登录';
+
+  const switchMode = (next) => {
+    setError('');
+    setResetSuccess(false);
+    setVisible(false);
+    setMode(next);
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -78,19 +87,21 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
       return;
     }
     const data = new FormData(event.currentTarget);
-    const password = data.get('password');
+    const code = String(data.get('code') ?? '');
+    const password = String(data.get('password') ?? '');
     if (register && password !== data.get('confirm')) {
       return setError('两次输入的密码不一致');
     }
-    if (typeof password !== 'string' || !password.trim()) {
+    if (!sms && !password.trim()) {
       return setError('密码不能全为空格');
     }
     setBusy(true);
     setError('');
     setResetSuccess(false);
     try {
-      const code = register ? String(data.get('code') ?? '') : undefined;
-      const session = await signIn(phone.trim(), password, code);
+      const session = sms
+        ? await signInByCode(phone.trim(), code)
+        : await signIn(phone.trim(), password, register ? code : undefined);
       authChannel?.postMessage('changed');
       onSession(session);
     } catch (failure) {
@@ -113,62 +124,70 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
     );
   }
   return (
-    <form className={register ? 'sms-form' : undefined} onSubmit={handleSubmit}>
+    <form className={register ? 'sms-form' : 'login-form'} onSubmit={handleSubmit}>
       <h1>{register ? '创建账号' : '欢迎回来'}</h1>
-      <p>
-        {register
-          ? '使用手机号注册，开始制作你的第一份简历。'
-          : '使用手机号和密码登录，继续编辑你的简历。'}
-      </p>
+      <p>{register ? '使用手机号注册，开始制作你的第一份简历。' : '登录后，继续编辑你的简历。'}</p>
       <fieldset disabled={busy || sending}>
+        {!register && localSmsEnabled && (
+          <div className="login-methods" role="group" aria-label="登录方式">
+            <button type="button" aria-pressed={!sms} onClick={() => switchMode('password')}>
+              密码登录
+            </button>
+            <button type="button" aria-pressed={sms} onClick={() => switchMode('sms')}>
+              验证码登录
+            </button>
+          </div>
+        )}
         <PhoneFields
-          purpose={register ? 'register' : 'login'}
+          purpose={mode}
           phone={phone}
           setPhone={setPhone}
           setError={setError}
           sending={sending}
           setSending={setSending}
         />
-        <div>
-          <div className="auth-password-title">
-            <label htmlFor="auth-password">密码</label>
-            {!register && localSmsEnabled && (
+        {!sms && (
+          <div>
+            <div className="auth-password-title">
+              <label htmlFor="auth-password">密码</label>
+              {!register && localSmsEnabled && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    setError('');
+                    setVisible(false);
+                    setRecovering(true);
+                  }}
+                >
+                  忘记密码？
+                </button>
+              )}
+            </div>
+            <span className="auth-input">
+              <LockKeyhole />
+              <input
+                key={mode}
+                id="auth-password"
+                type={visible ? 'text' : 'password'}
+                name="password"
+                autoComplete={register ? 'new-password' : 'current-password'}
+                required
+                maxLength={128}
+                minLength={register ? passwordMinLength : 1}
+                placeholder={register ? `请设置 ${passwordMinLength} 至 128 位密码` : '请输入密码'}
+              />
               <button
                 type="button"
-                className="link"
-                onClick={() => {
-                  setError('');
-                  setVisible(false);
-                  setRecovering(true);
-                }}
+                aria-pressed={visible}
+                aria-label={visible ? '隐藏密码' : '显示密码'}
+                onClick={() => setVisible(!visible)}
               >
-                忘记密码？
+                {visible ? <EyeOff /> : <Eye />}
               </button>
-            )}
+            </span>
           </div>
-          <span className="auth-input">
-            <LockKeyhole />
-            <input
-              key={String(register)}
-              id="auth-password"
-              type={visible ? 'text' : 'password'}
-              name="password"
-              autoComplete={register ? 'new-password' : 'current-password'}
-              required
-              maxLength={128}
-              minLength={register ? passwordMinLength : 1}
-              placeholder={register ? `请设置 ${passwordMinLength} 至 128 位密码` : '请输入密码'}
-            />
-            <button
-              type="button"
-              aria-pressed={visible}
-              aria-label={visible ? '隐藏密码' : '显示密码'}
-              onClick={() => setVisible(!visible)}
-            >
-              {visible ? <EyeOff /> : <Eye />}
-            </button>
-          </span>
-        </div>
+        )}
         {register && (
           <label>
             确认密码
@@ -205,12 +224,7 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
             <button
               type="button"
               className="link"
-              onClick={() => {
-                setError('');
-                setResetSuccess(false);
-                setVisible(false);
-                setRegister(!register);
-              }}
+              onClick={() => switchMode(register ? 'password' : 'register')}
             >
               {register ? '直接登录' : '注册账号'}
             </button>

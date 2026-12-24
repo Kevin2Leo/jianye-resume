@@ -53,7 +53,7 @@ async function request(path, { method = 'GET', body, session, signal } = {}) {
  */
 export const getSession = (signal) => request('/auth/session', { signal });
 
-/** 注册和找回密码仅允许匿名会话，避免其他标签页登录后仍提交短信请求。 */
+/** 模拟短信仅允许匿名会话，避免其他标签页登录后仍提交短信请求。 */
 async function submitSmsRequest(path, body) {
   const session = await getSession();
   if (session.user) {
@@ -74,6 +74,13 @@ export const requestRegistrationCode = (phone) =>
   submitSmsRequest('/auth/register/code', { phone });
 
 /**
+ * 申请登录验证码，未注册的手机号不会收到短信。
+ * @param {string} phone 登录手机号。
+ * @returns {Promise<void>} 请求已受理。
+ */
+export const requestLoginCode = (phone) => submitSmsRequest('/auth/login/code', { phone });
+
+/**
  * 申请找回密码验证码，接口不返回验证码和注册状态。
  * @param {string} phone 登录手机号。
  * @returns {Promise<void>} 请求已受理。
@@ -90,6 +97,26 @@ export const requestResetCode = (phone) => submitSmsRequest('/auth/password-rese
  * @returns {Promise<void>} 密码更新完成。
  */
 export const resetPassword = (values) => submitSmsRequest('/auth/password-reset', values);
+
+/** 两种登录方式都会轮换会话，进入工作区前重新读取令牌并核对手机号。 */
+async function readLoginSession(phone) {
+  const current = await getSession();
+  if (current.user?.phone !== phone) {
+    throw Object.assign(new Error('会话无效'), { status: 403 });
+  }
+  return current;
+}
+
+/**
+ * 通过登录验证码进入已有账号，不提交密码或创建账号。
+ * @param {string} phone 已去除首尾空格的手机号。
+ * @param {string} code 六位登录验证码。
+ * @returns {Promise<Session>} 已核实账号归属的会话。
+ */
+export async function signInByCode(phone, code) {
+  await submitSmsRequest('/auth/login/sms', { phone, code });
+  return readLoginSession(phone);
+}
 
 /**
  * 注册和登录共用匿名会话令牌，登录成功后重新读取新会话。
@@ -115,11 +142,7 @@ export async function signIn(phone, password, registrationCode) {
     session,
     body: new URLSearchParams({ phone, password }),
   });
-  const current = await getSession();
-  if (current.user?.phone !== phone) {
-    throw Object.assign(new Error('会话无效'), { status: 403 });
-  }
-  return current;
+  return readLoginSession(phone);
 }
 
 /**

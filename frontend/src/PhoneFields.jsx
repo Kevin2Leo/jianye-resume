@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquareText, Phone } from 'lucide-react';
-import { requestRegistrationCode, requestResetCode } from './api.js';
+import { requestLoginCode, requestRegistrationCode, requestResetCode } from './api.js';
+
+const senders = {
+  sms: requestLoginCode,
+  register: requestRegistrationCode,
+  reset: requestResetCode,
+};
 
 const sendErrors = {
   400: '请检查手机号格式',
@@ -10,9 +16,9 @@ const sendErrors = {
 };
 
 /**
- * 登录只填写手机号，注册与找回密码分别申请对应的验证码。切换手机号时清空已输入的验证码。
+ * 密码登录只填写手机号，其他场景分别申请对应的验证码。切换用途或手机号时清空验证码。
  * @param {object} props 手机号和验证码表单参数。
- * @param {'login' | 'register' | 'reset'} props.purpose 当前操作。
+ * @param {'password' | 'sms' | 'register' | 'reset'} props.purpose 当前操作。
  * @param {string} props.phone 当前手机号。
  * @param {(value: string) => void} props.setPhone 更新手机号。
  * @param {(value: string) => void} props.setError 更新表单提示。
@@ -22,38 +28,38 @@ const sendErrors = {
 export function PhoneFields({ purpose, phone, setPhone, setError, sending, setSending }) {
   const phoneRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const codeRef = useRef(/** @type {HTMLInputElement | null} */ (null));
-  const [sentTo, setSentTo] = useState('');
-  const [deadline, setDeadline] = useState(0);
-  const [seconds, setSeconds] = useState(0);
-  const waiting = sentTo === phone && seconds > 0;
+  // 同一手机号可以分别申请注册和登录验证码，不共用倒计时。
+  const [deliveries, setDeliveries] = useState(
+    /** @type {Record<string, {phone: string, deadline: number}>} */ ({}),
+  );
+  const [now, setNow] = useState(0);
+  const delivery = deliveries[purpose];
+  const sent = delivery?.phone === phone;
+  const deadline = sent ? delivery.deadline : 0;
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const waiting = seconds > 0;
+  const ticking = Object.values(deliveries).some((entry) => entry.deadline > now);
 
-  // 使用截止时间计算剩余秒数，标签页切回前台时不会延长冷却时间。
+  // 切换到其他登录方式时仍然计时，所有用途的冷却结束后再停表。
   useEffect(() => {
-    if (!deadline) {
+    if (!ticking) {
       return undefined;
     }
-    const timer = window.setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setSeconds(remaining);
-      if (!remaining) {
-        window.clearInterval(timer);
-      }
-    }, 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [deadline]);
+  }, [ticking]);
 
   const sendCode = async () => {
-    if (sending || waiting || !phoneRef.current.reportValidity()) {
+    if (purpose === 'password' || sending || waiting || !phoneRef.current.reportValidity()) {
       return;
     }
     setSending(true);
     setError('');
     try {
-      const requestCode = purpose === 'register' ? requestRegistrationCode : requestResetCode;
-      await requestCode(phone);
-      setSentTo(phone);
-      setSeconds(60);
-      setDeadline(Date.now() + 60000);
+      await senders[purpose](phone);
+      const sentAt = Date.now();
+      setNow(sentAt);
+      setDeliveries((entries) => ({ ...entries, [purpose]: { phone, deadline: sentAt + 60000 } }));
       codeRef.current.value = '';
     } catch (failure) {
       setError(sendErrors[failure.status] || '暂时无法发送验证码，请稍后重试');
@@ -62,7 +68,7 @@ export function PhoneFields({ purpose, phone, setPhone, setError, sending, setSe
     }
   };
 
-  const sendLabel = sentTo === phone && sentTo ? '重新获取' : '获取验证码';
+  const sendLabel = sent ? '重新获取' : '获取验证码';
   const codeLabel = waiting ? `${seconds} 秒后重发` : sendLabel;
 
   const hint =
@@ -94,13 +100,13 @@ export function PhoneFields({ purpose, phone, setPhone, setError, sending, setSe
           />
         </span>
       </label>
-      {purpose !== 'login' && (
+      {purpose !== 'password' && (
         <div>
           <label htmlFor="sms-code">手机验证码</label>
           <span className="auth-input sms-code">
             <MessageSquareText aria-hidden="true" />
             <input
-              key={phone}
+              key={purpose + phone}
               id="sms-code"
               ref={codeRef}
               name="code"
@@ -117,7 +123,7 @@ export function PhoneFields({ purpose, phone, setPhone, setError, sending, setSe
             </button>
           </span>
           <div className="sms-hint" role="status">
-            {sentTo && sentTo === phone ? hint : '本地模拟短信，不会向手机实际发送。'}
+            {sent ? hint : '本地模拟短信，不会向手机实际发送。'}
           </div>
         </div>
       )}
