@@ -8,6 +8,8 @@ import {
   getProfile,
   updateProfile,
   changePassword,
+  changePhone,
+  requestPhoneChangeCode,
   requestLoginCode,
   requestRegistrationCode,
   resumeApi,
@@ -54,11 +56,12 @@ function readSmsCode(purpose, phone) {
   return code;
 }
 
+const wrong = (code) => (code === '000000' ? '111111' : '000000');
+
 async function registerTestAccount(phone, password) {
   await requestRegistrationCode(phone);
   const code = readSmsCode('register', phone);
-  const wrongCode = code === '000000' ? '111111' : '000000';
-  await assert.rejects(signIn(phone, password, wrongCode), { status: 422 });
+  await assert.rejects(signIn(phone, password, wrong(code)), { status: 422 });
   return signIn(phone, password, code);
 }
 
@@ -128,8 +131,7 @@ await signOut(changed);
 // 通过登录验证码回到第一个账号，核对简历归属，并验证退出后不能重复使用。
 await requestLoginCode(phone);
 const loginCode = readSmsCode('login', phone);
-const wrongCode = loginCode === '000000' ? '111111' : '000000';
-await assert.rejects(signInByCode(phone, wrongCode), { status: 422 });
+await assert.rejects(signInByCode(phone, wrong(loginCode)), { status: 422 });
 const returning = await signInByCode(phone, loginCode);
 assert.equal(returning.user.id, a.user.id);
 assert.equal((await getProfile(returning)).email, 'contact@example.org');
@@ -140,7 +142,28 @@ await signOut(returning);
 await assert.rejects(signInByCode(phone, loginCode), { status: 422 });
 const byPassword = await signIn(phone, password);
 assert.equal(byPassword.user.id, a.user.id);
-await signOut(byPassword);
+// 同一个测试账号换号后仍能读取原简历，原号码不能再登录该账号。
+const newPhone = `137${suffix}`;
+await assert.rejects(requestPhoneChangeCode(byPassword, secondPhone, 'NEW'), { status: 409 });
+await requestPhoneChangeCode(byPassword, newPhone, 'OLD');
+await requestPhoneChangeCode(byPassword, newPhone, 'NEW');
+const oldCode = readSmsCode('change:old', phone);
+const newCode = readSmsCode('change:new', newPhone);
+await assert.rejects(changePhone(byPassword, { newPhone, oldCode: wrong(oldCode), newCode }), {
+  status: 422,
+});
+await assert.rejects(changePhone(byPassword, { newPhone, oldCode, newCode: wrong(newCode) }), {
+  status: 422,
+});
+assert.equal((await getSession()).user.phone, phone);
+await changePhone(byPassword, { newPhone, oldCode, newCode });
+assert.equal((await getSession()).user, null);
+await assert.rejects(signIn(phone, password), { status: 401 });
+const rebound = await signIn(newPhone, password);
+assert.equal(rebound.user.id, a.user.id);
+assert.equal((await getProfile(rebound)).email, 'contact@example.org');
+assert.deepEqual((await resumeApi(rebound).read(original.id)).document, saved.document);
+await signOut(rebound);
 process.stdout.write(
-  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、联系邮箱、改密、简历读写、回收站和账号隔离。\n',
+  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、联系邮箱、改密、双码换号、简历读写、回收站和账号隔离。\n',
 );
