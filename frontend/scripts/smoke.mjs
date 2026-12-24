@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createLibrary } from '../src/resumes.js';
@@ -7,6 +8,7 @@ import {
   getProfile,
   updateProfile,
   changePassword,
+  requestRegistrationCode,
   resumeApi,
   signIn,
   signOut,
@@ -30,6 +32,29 @@ globalThis.fetch = async (path, options) => {
   return response;
 };
 
+/** 从独立测试环境的本机模拟收件箱取码，不在浏览器或日志中暴露验证码。 */
+async function registerTestAccount(phone, password) {
+  await requestRegistrationCode(phone);
+  const env = { ...process.env };
+  if (env.REDIS_PASSWORD) {
+    env.REDISCLI_AUTH = env.REDIS_PASSWORD;
+  }
+  const key = `jianye:local:register:${phone}`;
+  const args = ['-h', '127.0.0.1', '-p', env.REDIS_PORT || '6379', '--raw', 'HGET', key, 'code'];
+  const code = execFileSync(env.REDIS_CLI || 'redis-cli', args, {
+    env,
+    encoding: 'utf8',
+    timeout: 3000,
+    windowsHide: true,
+  }).trim();
+  if (!/^[0-9]{6}$/.test(code)) {
+    throw new Error('未读到注册验证码，请检查本地 Redis 配置');
+  }
+  const wrongCode = code === '000000' ? '111111' : '000000';
+  await assert.rejects(signIn(phone, password, wrongCode), { status: 422 });
+  return signIn(phone, password, code);
+}
+
 async function start(session) {
   const lib = createLibrary(
     { getItem: () => null, setItem: () => {} },
@@ -44,7 +69,7 @@ async function start(session) {
 const suffix = randomInt(10000000, 100000000);
 const phone = `139${suffix}`;
 const password = '123456';
-const a = await signIn(phone, password, true);
+const a = await registerTestAccount(phone, password);
 assert.equal(a.user.phone, phone);
 assert.equal((await getProfile(a)).email, '');
 await updateProfile(a, 'contact@example.org');
@@ -71,7 +96,7 @@ assert.equal((await getSession()).user, null);
 await assert.rejects(resumeApi(a).list(), { status: 401 });
 
 const secondPhone = `138${suffix}`;
-const b = await signIn(secondPhone, password, true);
+const b = await registerTestAccount(secondPhone, password);
 assert.equal((await start(b)).snapshot().docs.length, 0);
 await assert.rejects(resumeApi(b).read(original.id), { status: 404 });
 await assert.rejects(resumeApi(b).save({ ...original, trash: true }, 3), { status: 404 });
@@ -100,5 +125,5 @@ assert.equal(saved.document.trash, false);
 assert.equal(saved.revision, 3);
 await signOut(returning);
 process.stdout.write(
-  '联调通过，已覆盖手机号注册、登录、联系邮箱、修改密码、简历读写、回收站、还原、账号隔离和重新登录。\n',
+  '联调通过，已覆盖注册验证码校验、登录、联系邮箱、修改密码、简历读写、回收站、还原、账号隔离和重新登录。\n',
 );

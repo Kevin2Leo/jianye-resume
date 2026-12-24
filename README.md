@@ -57,7 +57,7 @@ docker compose up -d --wait
 mvn -f backend/pom.xml spring-boot:run
 ```
 
-通过 IDE 或 `java -jar` 启动时，本机开发请显式设置 `SPRING_PROFILES_ACTIVE=local`。不启用 `local` 或 `compose` 时，后端不提供开发密码，注册密码仍要求 10 至 128 位。
+通过 IDE 或 `java -jar` 启动时，本机开发请显式设置 `SPRING_PROFILES_ACTIVE=local`。不启用 `local` 或 `compose` 时，后端不提供开发密码，关闭注册和找回密码，已有账号仍可登录，修改密码时新密码需为 10 至 128 位。
 
 ### 3. 启动前端
 
@@ -68,7 +68,19 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-打开 [简页](http://127.0.0.1:5173/)。点击「注册账号」，输入 11 位中国大陆手机号并自行设置密码。本地开发允许 6 至 128 位密码，可用 `123456` 测试。已有账号仍使用原密码登录。
+打开 [简页](http://127.0.0.1:5173/)。已有账号仍使用手机号和原密码登录。新用户点击「注册账号」，输入尚未注册的 11 位中国大陆手机号，点击「获取验证码」。注册和找回密码均使用本地模拟短信，不会向手机发送真实短信。使用 `local` 或 `compose` 配置，并保持后端和 Redis 监听在本机回环地址。
+
+在终端运行对应命令，将示例手机号换成刚才填写的号码。仅未注册的号码会收到注册验证码。
+
+```powershell
+# 本机 Redis
+redis-cli HGET jianye:local:register:13800000000 code
+
+# Docker Compose 启动的 Redis
+docker compose exec redis redis-cli HGET jianye:local:register:13800000000 code
+```
+
+填写 6 位注册验证码，设置并确认密码，点击「注册并登录」。本地开发允许 6 至 128 位密码，可用 `123456` 测试。验证码按字符串输入，保留开头的零。
 
 注册成功后自动登录。新账号的简历库为空。可以新建空白简历、导入文件或选择虚构示例，示例证件照由 AI 生成。右上角账号菜单显示脱敏手机号。进入「个人信息」可查看登录手机号，并填写、修改或清空联系邮箱。每份简历里的手机号和邮箱独立编辑。使用 Compose 时，开发结束可用 `docker compose stop` 停止依赖。
 
@@ -94,9 +106,11 @@ docker compose exec redis redis-cli HGET jianye:local:reset:13800000000 code
 
 输入 6 位验证码、新密码和确认新密码，点击「重置密码」。重置成功后原有登录会话失效，使用新密码重新登录即可。简历、联系邮箱及账号归属不变。
 
-- 验证码有效期 5 分钟，只能使用一次。重发、连续输错 5 次或密码已更改时，旧验证码失效。
-- 同一手机号间隔 60 秒才能重发，每小时最多 5 次。每个来源地址 10 分钟内最多受理 20 次。
-- 模拟收件箱在 Redis 中临时保存明文验证码，仅适用于隔离的开发环境。请勿将开发服务或 Redis 暴露到公网。非开发环境不显示找回入口，Redis 不可用时无法重置密码。
+### 6. 本地模拟短信规则
+
+- 注册和找回密码的验证码、发送频率和输错次数分别记录。验证码仅适用于申请时的手机号和用途，5 分钟内有效，只能使用一次。重发或连续输错 5 次后失效。密码更改后，旧的找回密码验证码也会失效。
+- 每种用途下，同一手机号间隔 60 秒才能重发，每小时最多 5 次。每个来源地址 10 分钟内最多受理 20 次。
+- 模拟收件箱在 Redis 中临时保存明文验证码，仅适用于隔离的开发环境。请勿将开发服务或 Redis 暴露到公网。非开发环境不显示注册和找回密码入口。Redis 不可用时无法注册或重置密码。
 
 ## 从邮箱登录升级到手机号登录
 
@@ -118,14 +132,15 @@ UPDATE accounts SET phone = ? WHERE id = ? AND phone IS NULL;
 
 ## 数据与接口
 
-Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。账号只支持手机号和密码登录。手机号按 `1[3-9][0-9]{9}` 校验格式，注册时尚未验证号码归属，找回密码目前只支持本地模拟短信。
+Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。账号只支持手机号和密码登录。手机号按 `1[3-9][0-9]{9}` 校验格式，注册和找回密码必须校验各自的模拟短信验证码。模拟短信无法证明真实手机号归属。
 
 前端与后端通过同源 `/api` 通信。调用写接口前，先请求会话接口，保留 Cookie 并将返回的 `csrfToken` 放在 `X-CSRF-TOKEN` 请求头中。登录和退出会改变会话，后续写请求前需重新获取。前端还带上 `X-Jianye-Account` 校验旧标签页是否已切换账号，服务端只从当前认证身份获取简历所有者。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
 | GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount, passwordMinLength, localSmsEnabled}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空。`localSmsEnabled` 控制本地模拟短信入口 |
-| POST | `/api/auth/register` | JSON 提交 `{phone, password}`，成功 201，手机号重复 409 |
+| POST | `/api/auth/register/code` | 匿名会话提交 `{phone}`，受理 204，无验证码响应，超出频率 429，服务不可用 503 |
+| POST | `/api/auth/register` | 匿名会话提交 `{phone, code, password}`，成功 201，输入无效 400，手机号重复 409，验证码错误或失效 422，服务不可用 503 |
 | POST | `/api/auth/login` | 表单提交 `phone` 和 `password`，成功 204，失败 401 |
 | POST | `/api/auth/password-reset/code` | 匿名会话提交 `{phone}`，受理 204，无验证码响应，超出频率 429，服务不可用 503 |
 | POST | `/api/auth/password-reset` | 匿名会话提交 `{phone, code, newPassword, confirmPassword}`。成功 204，输入无效 400，验证码错误或失效 422，并发更新冲突 409，服务不可用 503 |
@@ -171,4 +186,6 @@ mvn -f backend/pom.xml package
 
 前端产物在 `frontend/dist/`，后端可执行 JAR 在 `backend/target/`。后端测试默认使用 H2 的 MySQL 兼容模式和随机 HTTP 端口，无需外部数据库。
 
-真实联调时请先用 `local` 或 `compose` 配置连接独立测试库并启动两端，再运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本使用模拟手机号和测试密码 `123456` 创建两个账号和示例数据，验证注册、登录、修改密码、读写、回收站、退出、重新登录及跨账号访问拒绝。改密验证结束后恢复测试密码。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。
+真实联调时请先用 `local` 或 `compose` 配置连接独立测试库并启动两端。确保终端可调用 `redis-cli`，也可通过 `REDIS_CLI` 指定可执行文件路径。脚本从 `127.0.0.1` 读取注册模拟短信，默认端口为 `6379`。使用 Compose 时，在运行脚本的终端将 `REDIS_PORT` 设为 `16379`，并通过 `REDIS_PASSWORD` 或 `REDISCLI_AUTH` 提供该实例的密码。
+
+运行 `node frontend/scripts/smoke.mjs http://127.0.0.1:5173`。脚本使用模拟手机号和测试密码 `123456` 创建两个账号和示例数据，验证错误验证码被拒绝、正确验证码注册、登录、修改密码、读写、回收站、退出、重新登录及跨账号访问拒绝。改密验证结束后恢复测试密码。脚本不使用浏览器已有的 Cookie，测试数据保留在独立测试库中。
