@@ -8,9 +8,11 @@ import {
   getProfile,
   updateProfile,
   changePassword,
+  requestLoginCode,
   requestRegistrationCode,
   resumeApi,
   signIn,
+  signInByCode,
   signOut,
 } from '../src/api.js';
 
@@ -33,13 +35,12 @@ globalThis.fetch = async (path, options) => {
 };
 
 /** 从独立测试环境的本机模拟收件箱取码，不在浏览器或日志中暴露验证码。 */
-async function registerTestAccount(phone, password) {
-  await requestRegistrationCode(phone);
+function readSmsCode(purpose, phone) {
   const env = { ...process.env };
   if (env.REDIS_PASSWORD) {
     env.REDISCLI_AUTH = env.REDIS_PASSWORD;
   }
-  const key = `jianye:local:register:${phone}`;
+  const key = `jianye:local:${purpose}:${phone}`;
   const args = ['-h', '127.0.0.1', '-p', env.REDIS_PORT || '6379', '--raw', 'HGET', key, 'code'];
   const code = execFileSync(env.REDIS_CLI || 'redis-cli', args, {
     env,
@@ -48,8 +49,14 @@ async function registerTestAccount(phone, password) {
     windowsHide: true,
   }).trim();
   if (!/^[0-9]{6}$/.test(code)) {
-    throw new Error('未读到注册验证码，请检查本地 Redis 配置');
+    throw new Error('未读到模拟短信验证码，请检查本地 Redis 配置');
   }
+  return code;
+}
+
+async function registerTestAccount(phone, password) {
+  await requestRegistrationCode(phone);
+  const code = readSmsCode('register', phone);
   const wrongCode = code === '000000' ? '111111' : '000000';
   await assert.rejects(signIn(phone, password, wrongCode), { status: 422 });
   return signIn(phone, password, code);
@@ -118,12 +125,22 @@ await changePassword(changed, {
   confirmPassword: password,
 });
 await signOut(changed);
-const returning = await signIn(phone, password);
+// 通过登录验证码回到第一个账号，核对简历归属，并验证退出后不能重复使用。
+await requestLoginCode(phone);
+const loginCode = readSmsCode('login', phone);
+const wrongCode = loginCode === '000000' ? '111111' : '000000';
+await assert.rejects(signInByCode(phone, wrongCode), { status: 422 });
+const returning = await signInByCode(phone, loginCode);
+assert.equal(returning.user.id, a.user.id);
 assert.equal((await getProfile(returning)).email, 'contact@example.org');
 const saved = await resumeApi(returning).read(original.id);
 assert.equal(saved.document.trash, false);
 assert.equal(saved.revision, 3);
 await signOut(returning);
+await assert.rejects(signInByCode(phone, loginCode), { status: 422 });
+const byPassword = await signIn(phone, password);
+assert.equal(byPassword.user.id, a.user.id);
+await signOut(byPassword);
 process.stdout.write(
-  '联调通过，已覆盖注册验证码校验、登录、联系邮箱、修改密码、简历读写、回收站、还原、账号隔离和重新登录。\n',
+  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、联系邮箱、改密、简历读写、回收站和账号隔离。\n',
 );
