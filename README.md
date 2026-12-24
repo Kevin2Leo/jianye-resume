@@ -78,6 +78,26 @@ npm --prefix frontend run dev
 
 修改成功后当前会话保持登录，其他登录会话在下次请求时失效。现有简历、邮箱和账号归属不变。
 
+### 5. 忘记密码（本地模拟短信）
+
+使用 `local` 或 `compose` 配置，保持后端和 Redis 监听在本机回环地址。登录页点击「忘记密码？」，填写注册手机号并点击「获取验证码」。模拟收件箱只向已注册的手机号投递验证码，不会发送真实短信。接口对已注册和未注册手机号返回相同提示。
+
+在本机终端查询模拟短信，将示例手机号换成测试账号的登录手机号。选择与当前开发环境对应的一条命令即可。
+
+```powershell
+# 本机 Redis，默认端口 6379
+redis-cli HGET jianye:local:reset:13800000000 code
+
+# Docker Compose 启动的 Redis
+docker compose exec redis redis-cli HGET jianye:local:reset:13800000000 code
+```
+
+输入 6 位验证码、新密码和确认新密码，点击「重置密码」。重置成功后原有登录会话失效，使用新密码重新登录即可。简历、联系邮箱及账号归属不变。
+
+- 验证码有效期 5 分钟，只能使用一次。重发、连续输错 5 次或密码已更改时，旧验证码失效。
+- 同一手机号间隔 60 秒才能重发，每小时最多 5 次。每个来源地址 10 分钟内最多受理 20 次。
+- 模拟收件箱在 Redis 中临时保存明文验证码，仅适用于隔离的开发环境。请勿将开发服务或 Redis 暴露到公网。非开发环境不显示找回入口，Redis 不可用时无法重置密码。
+
 ## 从邮箱登录升级到手机号登录
 
 [Flyway V3](backend/src/main/java/db/migration/V3__phone_login.java) 将手机号设为唯一登录标识。旧账号的标识、密码摘要、邮箱、简历及归属保持不变。邮箱降为可选联系字段，允许多个账号使用同一邮箱。
@@ -98,15 +118,17 @@ UPDATE accounts SET phone = ? WHERE id = ? AND phone IS NULL;
 
 ## 数据与接口
 
-Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。账号只支持手机号和密码登录。手机号按 `1[3-9][0-9]{9}` 校验格式，目前不验证号码归属，不发送短信，也未接入密码找回。
+Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie。闲置 30 分钟或重启后端后需要重新登录。密码使用带随机盐的 PBKDF2-HMAC-SHA256 存储。账号只具有管理自己简历的权限，没有跨用户管理员入口。账号只支持手机号和密码登录。手机号按 `1[3-9][0-9]{9}` 校验格式，注册时尚未验证号码归属，找回密码目前只支持本地模拟短信。
 
 前端与后端通过同源 `/api` 通信。调用写接口前，先请求会话接口，保留 Cookie 并将返回的 `csrfToken` 放在 `X-CSRF-TOKEN` 请求头中。登录和退出会改变会话，后续写请求前需重新获取。前端还带上 `X-Jianye-Account` 校验旧标签页是否已切换账号，服务端只从当前认证身份获取简历所有者。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount, passwordMinLength}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空。注册表单使用 `passwordMinLength` 设置最短密码长度 |
+| GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount, passwordMinLength, localSmsEnabled}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空。`localSmsEnabled` 控制本地模拟短信入口 |
 | POST | `/api/auth/register` | JSON 提交 `{phone, password}`，成功 201，手机号重复 409 |
 | POST | `/api/auth/login` | 表单提交 `phone` 和 `password`，成功 204，失败 401 |
+| POST | `/api/auth/password-reset/code` | 匿名会话提交 `{phone}`，受理 204，无验证码响应，超出频率 429，服务不可用 503 |
+| POST | `/api/auth/password-reset` | 匿名会话提交 `{phone, code, newPassword, confirmPassword}`。成功 204，输入无效 400，验证码错误或失效 422，并发更新冲突 409，服务不可用 503 |
 | GET | `/api/account/profile` | 传入 `X-Jianye-Account`，读取本人联系邮箱 `{email}` |
 | PUT | `/api/account/profile` | 传入 `X-Jianye-Account` 和防跨站请求令牌，JSON 提交 `{email}`，空字符串表示清空，成功 204 |
 | PUT | `/api/account/password` | 传入 `X-Jianye-Account` 和防跨站请求令牌，JSON 提交 `{currentPassword, newPassword, confirmPassword}`。成功 204，输入不符合要求 400，原密码错误 422，并发更新冲突 409 |

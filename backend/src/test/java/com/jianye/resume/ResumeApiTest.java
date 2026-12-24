@@ -12,19 +12,26 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import com.jianye.resume.cache.LocalSmsInbox;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 通过真实 HTTP 会话验证登录、简历归属、并发保存和旧版迁移。
@@ -52,6 +59,10 @@ class ResumeApiTest {
     /** 仅用于准备旧版测试数据和独立核验数据库结果，业务调用均走 HTTP。 */
     @Autowired
     private JdbcClient jdbc;
+
+    /** HTTP 测试只模拟外部 Redis 收件箱，不写入开发者的本机实例。 */
+    @MockitoBean
+    private LocalSmsInbox inbox;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
@@ -114,6 +125,17 @@ class ResumeApiTest {
                     {"currentPassword":"%s","newPassword":"%s","confirmPassword":"%s"}
                     """.formatted(current, next, confirm);
             return send("/account/password", body).statusCode();
+        }
+
+        HttpResponse<String> requestCode(String number) throws Exception {
+            return send("/auth/password-reset/code", "{\"phone\":\"" + number + "\"}");
+        }
+
+        int resetPassword(String number, String code, String next, String confirm) throws Exception {
+            String body = """
+                    {"phone":"%s","code":"%s","newPassword":"%s","confirmPassword":"%s"}
+                    """.formatted(number, code, next, confirm);
+            return send("/auth/password-reset", body).statusCode();
         }
 
         void signUp(String number) throws Exception {
@@ -226,6 +248,63 @@ class ResumeApiTest {
             assertEquals(contact, returning.send(path, null).body());
             var doc = mapper.readTree(returning.send("/resumes/" + id, null).body()).get("document");
             assertEquals("", doc.get("basic").get("email").asString());
+        }
+    }
+
+    @Test
+    @DisplayName("找回密码仅允许匿名会话，未注册手机号返回相同结果且不投递验证码")
+    void resetRequiresAnonymousSessionAndCsrf() throws Exception {
+        try (var browser = new Browser()) {
+            assertEquals(403, browser.requestCode(phone).statusCode());
+            assertEquals(403, browser.resetPassword(phone, "000001", "abcdef", "abcdef"));
+            assertTrue(mapper.readTree(browser.session()).get("localSmsEnabled").asBoolean());
+            assertEquals(400, browser.requestCode("invalid").statusCode());
+            var response = browser.requestCode(phone);
+            assertEquals(204, response.statusCode());
+            assertTrue(response.body().isEmpty());
+            verify(inbox).send(eq(phone), anyString(), eq(""));
+            assertEquals(422, browser.resetPassword(phone, "000001", "abcdef", "abcdef"));
+            browser.signUp(phone);
+            assertEquals(403, browser.requestCode(phone).statusCode());
+            assertEquals(403, browser.resetPassword(phone, "000001", "abcdef", "abcdef"));
+        }
+    }
+
+    @Test
+    @DisplayName("找回密码会核销验证码、使旧会话失效，并保留原简历和账号归属")
+    void recoverPasswordWithSmsCode() throws Exception {
+        String next = "654321";
+        String code = "012345";
+        String resume = "/resumes/" + id;
+        try (var owner = new Browser(); var recovery = new Browser(); var other = new Browser()) {
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            assertEquals(200, owner.send(resume, change(0, false)).statusCode());
+            recovery.session();
+            var response = recovery.requestCode(phone);
+            assertEquals(204, response.statusCode());
+            assertTrue(response.body().isEmpty());
+            var version = ArgumentCaptor.forClass(String.class);
+            verify(inbox).send(eq(phone), anyString(), version.capture());
+            assertFalse(version.getValue().isBlank());
+            when(inbox.consume(phone, version.getValue(), code)).thenReturn(true);
+            assertEquals(400, recovery.resetPassword(phone, "12345", next, next));
+            assertEquals(400, recovery.resetPassword(phone, code, next, "different"));
+            assertEquals(400, recovery.resetPassword(phone, code, "short", "short"));
+            assertEquals(400, recovery.resetPassword(phone, code, "      ", "      "));
+            assertEquals(422, recovery.resetPassword(phone, "123456", next, next));
+            assertEquals(200, owner.send(resume, null).statusCode());
+            assertEquals(204, recovery.resetPassword(phone, code, next, next));
+            assertEquals(422, recovery.resetPassword(phone, code, "abcdef", "abcdef"));
+            verify(inbox).consume(phone, version.getValue(), code);
+            assertEquals(401, owner.send(resume, null).statusCode());
+            assertEquals(200, other.send("/account/profile", null).statusCode());
+            assertEquals(401, recovery.send(resume, null).statusCode());
+            assertEquals(401, recovery.login(phone, TEST_PASSWORD));
+            assertEquals(204, recovery.login(phone, next));
+            assertTrue(recovery.session().contains(owner.expected));
+            recovery.expected = owner.expected;
+            assertEquals(200, recovery.send(resume, null).statusCode());
         }
     }
 
