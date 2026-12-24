@@ -59,7 +59,6 @@ public class SmsLoginController {
      * @param response 登录响应
      */
     @PostMapping("/sms")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
     public void login(@RequestBody @Valid SmsLoginDTO values, HttpServletRequest request,
                       HttpServletResponse response) {
         LoginUser user = accountService.authenticateByCode(values.phone(), values.code());

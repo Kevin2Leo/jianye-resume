@@ -8,7 +8,7 @@ import java.util.HexFormat;
 import com.jianye.resume.entity.AccountDO;
 
 /**
- * 将登录和找回密码的验证码绑定到账号及其当前密码，避免改密后旧验证码继续生效。
+ * 将验证码绑定到账号及其当前凭据，避免改密后旧验证码继续生效。
  *
  * @author Kevin2Leo
  * @since 2026-12-24
@@ -28,7 +28,22 @@ public final class SmsCredentialVersion {
         if (account == null) {
             return "";
         }
-        String value = account.getId() + ":" + account.getPasswordHash();
+        return digest(account.getId() + ":" + account.getPhone() + ":" + account.getPasswordHash());
+    }
+
+    /**
+     * 两侧验证码必须属于同一登录会话和同一对手机号，收件箱不保存会话标识原文。
+     *
+     * @param account 当前账号
+     * @param newPhone 待绑定手机号
+     * @param sessionId 当前会话标识
+     * @return 换号验证码共用的校验标识
+     */
+    public static String forPhoneChange(AccountDO account, String newPhone, String sessionId) {
+        return digest(of(account) + ":" + newPhone + ":" + sessionId);
+    }
+
+    private static String digest(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);

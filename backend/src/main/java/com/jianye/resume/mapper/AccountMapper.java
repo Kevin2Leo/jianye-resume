@@ -1,5 +1,6 @@
 package com.jianye.resume.mapper;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.jianye.resume.entity.AccountDO;
@@ -20,6 +21,18 @@ public interface AccountMapper extends BaseMapper<AccountDO> {
      */
     default boolean existsByPhone(String phone) {
         return exists(Wrappers.<AccountDO>lambdaQuery().eq(AccountDO::getPhone, phone));
+    }
+
+    /**
+     * 检查指定账号和手机号是否仍然匹配。
+     *
+     * @param accountId 账号标识
+     * @param phone 登录手机号
+     * @return 是否仍为该账号的登录手机号
+     */
+    default boolean existsBinding(String accountId, String phone) {
+        return exists(Wrappers.<AccountDO>lambdaQuery()
+                .eq(AccountDO::getId, accountId).eq(AccountDO::getPhone, phone));
     }
 
     /**
@@ -59,17 +72,32 @@ public interface AccountMapper extends BaseMapper<AccountDO> {
     }
 
     /**
-     * 仅当原摘要仍有效时更新密码，避免并发改密相互覆盖。
+     * 仅当手机号和密码摘要都未发生变化时更新绑定，保留账号主键、邮箱和密码。
      *
-     * @param accountId 当前账号标识
-     * @param expectedHash 刚通过原密码校验的摘要
+     * @param account 申请换号的账号快照
+     * @param newPhone 已通过验证的新手机号
+     * @return 受影响的账号数
+     */
+    default int updatePhone(AccountDO account, String newPhone) {
+        return update(credentialUpdate(account).set(AccountDO::getPhone, newPhone));
+    }
+
+    /**
+     * 仅当原绑定及摘要仍有效时更新密码，避免旧手机号的找回请求覆盖新绑定的凭据。
+     *
+     * @param account 校验时的账号快照
      * @param newHash 新密码摘要
      * @return 受影响的账号数
      */
-    default int updatePasswordHash(String accountId, String expectedHash, String newHash) {
-        return update(Wrappers.<AccountDO>lambdaUpdate()
-                .set(AccountDO::getPasswordHash, newHash)
-                .eq(AccountDO::getId, accountId)
-                .eq(AccountDO::getPasswordHash, expectedHash));
+    default int updatePasswordHash(AccountDO account, String newHash) {
+        return update(credentialUpdate(account).set(AccountDO::getPasswordHash, newHash));
+    }
+
+    /** 换号、改密和密码找回共用并发更新条件。 */
+    private static LambdaUpdateWrapper<AccountDO> credentialUpdate(AccountDO account) {
+        return Wrappers.<AccountDO>lambdaUpdate()
+                .eq(AccountDO::getId, account.getId())
+                .eq(AccountDO::getPhone, account.getPhone())
+                .eq(AccountDO::getPasswordHash, account.getPasswordHash());
     }
 }

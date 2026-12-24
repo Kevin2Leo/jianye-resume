@@ -27,6 +27,7 @@ public class SmsLoginSession {
 
     private final SecurityContextRepository contexts;
     private final SessionAuthenticationStrategy strategy;
+    private final LoginSuccessHandler successHandler;
 
     /**
      * 验证码登录不经过密码表单过滤器，需在保存身份前执行会话保护和登记。
@@ -34,8 +35,11 @@ public class SmsLoginSession {
      * @param contexts 两种登录方式共用的认证上下文仓库
      * @param tokens 会话的防跨站请求令牌仓库
      * @param sessions 用于改密和找回密码后使旧登录失效的会话注册表
+     * @param successHandler 登录后复核账号绑定的处理器
      */
-    public SmsLoginSession(SecurityContextRepository contexts, CsrfTokenRepository tokens, SessionRegistry sessions) {
+    public SmsLoginSession(SecurityContextRepository contexts, CsrfTokenRepository tokens, SessionRegistry sessions,
+                           LoginSuccessHandler successHandler) {
+        this.successHandler = successHandler;
         this.contexts = contexts;
         this.strategy = new CompositeSessionAuthenticationStrategy(List.of(
                 new ChangeSessionIdAuthenticationStrategy(),
@@ -57,5 +61,6 @@ public class SmsLoginSession {
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
+        successHandler.onAuthenticationSuccess(request, response, authentication);
     }
 }

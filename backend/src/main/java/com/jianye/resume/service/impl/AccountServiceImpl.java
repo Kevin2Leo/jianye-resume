@@ -67,6 +67,12 @@ public class AccountServiceImpl implements AccountService {
 
     /** {@inheritDoc} */
     @Override
+    public boolean isPhoneBound(UUID accountId, String phone) {
+        return accountMapper.existsBinding(accountId.toString(), phone);
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public void requestRegistrationCode(String phone, String clientIp) {
         inbox.sendRegistration(phone, clientIp, !accountMapper.existsByPhone(phone));
     }
@@ -166,7 +172,7 @@ public class AccountServiceImpl implements AccountService {
         }
         validatePasswordLength(newPassword);
         String newHash = passwordEncoder.encode(newPassword);
-        if (accountMapper.updatePasswordHash(id, account.getPasswordHash(), newHash) != 1) {
+        if (accountMapper.updatePasswordHash(account, newHash) != 1) {
             throw new BusinessException(BusinessException.Reason.PASSWORD_CHANGED);
         }
     }

@@ -1,5 +1,6 @@
 package com.jianye.resume.config;
 
+import com.jianye.resume.security.LoginSuccessHandler;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -95,11 +96,13 @@ public class SecurityConfig {
      *
      * @param http 接口安全配置构建器
      * @param sessions 当前实例的登录会话注册表
+     * @param loginSuccessHandler 登录后复核当前手机号的处理器
      * @return 接口安全过滤器链
      * @throws Exception 安全过滤器初始化失败
      */
     @Bean
-    public SecurityFilterChain apiSecurity(HttpSecurity http, SessionRegistry sessions) throws Exception {
+    public SecurityFilterChain apiSecurity(HttpSecurity http, SessionRegistry sessions,
+                                           LoginSuccessHandler loginSuccessHandler) throws Exception {
         return http
                 .securityContext(config -> config.securityContextRepository(securityContextRepository()))
                 .csrf(config -> config.csrfTokenRepository(csrfTokenRepository()))
@@ -110,7 +113,8 @@ public class SecurityConfig {
                                 "/api/auth/login/code", "/api/auth/login/sms",
                                 "/api/auth/password-reset/code", "/api/auth/password-reset").anonymous()
                         .requestMatchers("/api/resumes", "/api/resumes/**", "/api/auth/legacy",
-                                "/api/account/profile", "/api/account/password").hasRole("USER")
+                                "/api/account/profile", "/api/account/password",
+                                "/api/account/phone/code", "/api/account/phone").hasRole("USER")
                         .anyRequest().denyAll())
                 .sessionManagement(config -> config.maximumSessions(-1)
                         .sessionRegistry(sessions)
@@ -122,8 +126,7 @@ public class SecurityConfig {
                 .formLogin(login -> login
                         .loginProcessingUrl("/api/auth/login")
                         .usernameParameter("phone")
-                        .successHandler((request, response, auth) ->
-                                response.setStatus(HttpServletResponse.SC_NO_CONTENT))
+                        .successHandler(loginSuccessHandler)
                         .failureHandler((request, response, exception) ->
                                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .logout(logout -> logout.logoutUrl("/api/auth/logout")

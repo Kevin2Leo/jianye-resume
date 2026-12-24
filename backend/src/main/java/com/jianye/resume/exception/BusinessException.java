@@ -23,6 +23,10 @@ public final class BusinessException extends RuntimeException {
     public enum Reason {
         /** 手机号已被注册。 */
         PHONE_REGISTERED,
+        /** 新手机号与当前手机号相同。 */
+        SAME_PHONE,
+        /** 账号绑定或凭据已变化，本次换号需重新登录后发起。 */
+        STALE_ACCOUNT,
         /** 新密码不符合要求或两次输入不一致。 */
         INVALID_NEW_PASSWORD,
         /** 原密码与当前账号不匹配。 */

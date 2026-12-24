@@ -100,7 +100,8 @@ class ResumeApiTest {
                 request.header("Content-Type", path.equals("/auth/login")
                         ? "application/x-www-form-urlencoded" : "application/json");
                 var payload = HttpRequest.BodyPublishers.ofString(body);
-                if (path.startsWith("/resumes/") || path.startsWith("/account/")) {
+                if (path.startsWith("/resumes/") || path.equals("/account/profile")
+                        || path.equals("/account/password") || path.equals("/account/phone")) {
                     request.PUT(payload);
                 } else {
                     request.POST(payload);
@@ -151,6 +152,18 @@ class ResumeApiTest {
             return cookies.getCookieStore().getCookies().stream()
                     .filter(cookie -> "JIANYE_SESSION".equals(cookie.getName()))
                     .findFirst().orElseThrow().getValue();
+        }
+
+        HttpResponse<String> requestPhoneCode(String next, String target) throws Exception {
+            return send("/account/phone/code", """
+                    {"newPhone":"%s","target":"%s"}
+                    """.formatted(next, target));
+        }
+
+        int changePhone(String next, String oldCode, String newCode) throws Exception {
+            return send("/account/phone", """
+                    {"newPhone":"%s","oldCode":"%s","newCode":"%s"}
+                    """.formatted(next, oldCode, newCode)).statusCode();
         }
 
         int changePassword(String current, String next, String confirm) throws Exception {
@@ -485,6 +498,109 @@ class ResumeApiTest {
             assertTrue(recovery.session().contains(owner.expected));
             recovery.expected = owner.expected;
             assertEquals(200, recovery.send(resume, null).statusCode());
+        }
+    }
+
+    @Test
+    @DisplayName("换号要求已登录的本人会话、正确的跨站请求令牌和未占用的新手机号")
+    void phoneChangeRequiresAuthenticatedOwnerAndValidInput() throws Exception {
+        String next = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        String taken = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        try (var owner = new Browser(); var other = new Browser()) {
+            owner.session();
+            assertEquals(401, owner.requestPhoneCode(next, "OLD").statusCode());
+            assertEquals(401, owner.changePhone(next, "012345", "065432"));
+            owner.signUp(phone);
+            other.signUp(taken);
+            String csrf = owner.csrf;
+            owner.csrf = null;
+            assertEquals(403, owner.requestPhoneCode(next, "NEW").statusCode());
+            assertEquals(403, owner.changePhone(next, "012345", "065432"));
+            owner.csrf = csrf;
+            String accountId = owner.expected;
+            owner.expected = other.expected;
+            assertEquals(403, owner.requestPhoneCode(next, "OLD").statusCode());
+            assertEquals(403, owner.changePhone(next, "012345", "065432"));
+            owner.expected = accountId;
+            assertEquals(400, owner.requestPhoneCode(next, "OTHER").statusCode());
+            assertEquals(400, owner.requestPhoneCode("abc", "NEW").statusCode());
+            assertEquals(400, owner.requestPhoneCode(phone, "OLD").statusCode());
+            assertEquals(400, owner.changePhone(phone, "012345", "065432"));
+            assertEquals(400, owner.changePhone(next, "", "065432"));
+            assertEquals(400, owner.changePhone(next, "012345", "12345x"));
+            assertEquals(409, owner.requestPhoneCode(taken, "NEW").statusCode());
+            assertEquals(409, owner.changePhone(taken, "012345", "065432"));
+            when(inbox.isEnabled()).thenReturn(false);
+            assertEquals(503, owner.requestPhoneCode(next, "OLD").statusCode());
+            assertEquals(503, owner.changePhone(next, "012345", "065432"));
+            assertTrue(owner.session().contains(phone));
+            assertTrue(other.session().contains(taken));
+        }
+    }
+
+    @Test
+    @DisplayName("登录验证码已通过但会话尚未建立时发生换号，旧手机号不能保留登录状态")
+    void pendingLoginCannotSurvivePhoneChange() throws Exception {
+        String next = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        try (var browser = new Browser()) {
+            browser.session();
+            assertEquals(201, browser.register(phone, TEST_PASSWORD));
+            when(inbox.consumeLogin(eq(phone), anyString(), eq("012345"))).thenAnswer(invocation -> {
+                // 模拟读取账号之后、登记会话之前，另一设备完成了换号。
+                jdbc.sql("UPDATE accounts SET phone = ? WHERE phone = ?").params(next, phone).update();
+                return true;
+            });
+            assertEquals(401, browser.loginByCode(phone, "012345"));
+            assertEquals(401, browser.send("/resumes", null).statusCode());
+            browser.session();
+            assertEquals(204, browser.login(next, TEST_PASSWORD));
+        }
+    }
+
+    @Test
+    @DisplayName("换号验证码绑定会话和目标号码，成功后所有设备重新登录，账号、邮箱和简历保留")
+    void changePhoneRequiresBothCodesAndKeepsAccount() throws Exception {
+        String next = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        String different = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        String oldCode = "012345";
+        String newCode = "065432";
+        String path = "/resumes/" + id;
+        String profile = "{\"email\":\"contact@example.org\"}";
+        try (var owner = new Browser(); var device = new Browser(); var returning = new Browser()) {
+            owner.signUp(phone);
+            assertEquals(204, owner.send("/account/profile", profile).statusCode());
+            assertEquals(200, owner.send(path, change(0, false)).statusCode());
+            device.session();
+            assertEquals(204, device.login(phone, TEST_PASSWORD));
+            device.session();
+            device.expected = owner.expected;
+            var oldResponse = owner.requestPhoneCode(next, "OLD");
+            var newResponse = owner.requestPhoneCode(next, "NEW");
+            assertEquals(204, oldResponse.statusCode());
+            assertEquals(204, newResponse.statusCode());
+            assertTrue(oldResponse.body().isEmpty() && newResponse.body().isEmpty());
+            var version = ArgumentCaptor.forClass(String.class);
+            verify(inbox).sendOldPhoneCode(eq(phone), anyString(), version.capture());
+            assertFalse(version.getValue().isBlank());
+            verify(inbox).sendNewPhoneCode(eq(next), anyString(), eq(version.getValue()));
+            when(inbox.consumePhoneChange(phone, next, version.getValue(), oldCode, newCode))
+                    .thenReturn(true, false);
+            assertEquals(422, owner.changePhone(next, oldCode, "111111"));
+            assertEquals(422, owner.changePhone(next, "222222", newCode));
+            assertEquals(422, owner.changePhone(next, newCode, oldCode));
+            assertEquals(422, device.changePhone(next, oldCode, newCode));
+            assertEquals(422, owner.changePhone(different, oldCode, newCode));
+            assertTrue(owner.session().contains(phone));
+            assertEquals(204, owner.changePhone(next, oldCode, newCode));
+            assertEquals(401, owner.send(path, null).statusCode());
+            assertEquals(401, device.send(path, null).statusCode());
+            returning.session();
+            assertEquals(401, returning.login(phone, TEST_PASSWORD));
+            assertEquals(204, returning.login(next, TEST_PASSWORD));
+            assertEquals(owner.expected, mapper.readTree(returning.session()).get("user").get("id").asString());
+            returning.expected = owner.expected;
+            assertEquals(profile, returning.send("/account/profile", null).body());
+            assertEquals(200, returning.send(path, null).statusCode());
         }
     }
 

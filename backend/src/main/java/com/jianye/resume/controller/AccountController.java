@@ -4,16 +4,24 @@ import java.util.UUID;
 
 import com.jianye.resume.dto.AccountProfileDTO;
 import com.jianye.resume.dto.ChangePasswordDTO;
+import com.jianye.resume.dto.ChangePhoneDTO;
+import com.jianye.resume.dto.PhoneChangeCodeDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountService;
+import com.jianye.resume.service.PhoneChangeService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.session.SessionInformation;
 import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -33,16 +41,21 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccountController {
 
     private final AccountService accountService;
+    private final PhoneChangeService phoneChangeService;
     private final SessionRegistry sessions;
+    private final SecurityContextLogoutHandler logoutHandler = new SecurityContextLogoutHandler();
 
     /**
      * 初始化个人信息接口。
      *
      * @param accountService 账号服务
+     * @param phoneChangeService 登录手机号换绑服务
      * @param sessions 当前实例的登录会话注册表
      */
-    public AccountController(AccountService accountService, SessionRegistry sessions) {
+    public AccountController(AccountService accountService, PhoneChangeService phoneChangeService,
+                             SessionRegistry sessions) {
         this.accountService = accountService;
+        this.phoneChangeService = phoneChangeService;
         this.sessions = sessions;
     }
 
@@ -82,6 +95,39 @@ public class AccountController {
     public void updateProfile(@AuthenticationPrincipal LoginUser user,
                               @RequestBody @Valid AccountProfileDTO profile) {
         accountService.updateContactEmail(user.getId(), profile.email());
+    }
+
+    /**
+     * 向原手机号或待绑定的新手机号发送验证码，不在响应中返回验证码。
+     *
+     * @param user 当前登录账号
+     * @param http 登录会话及请求来源
+     * @param request 新手机号和接收方
+     */
+    @PostMapping("/phone/code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestPhoneCode(@AuthenticationPrincipal LoginUser user, HttpServletRequest http,
+                                 @RequestBody @Valid PhoneChangeCodeDTO request) {
+        phoneChangeService.requestCode(user, http.getSession().getId(), request, http.getRemoteAddr());
+    }
+
+    /**
+     * 换号成功后退出本次登录，同时使其他设备上的旧会话失效。
+     *
+     * @param user 当前登录账号
+     * @param authentication 当前认证信息
+     * @param http 当前请求
+     * @param response 退出会话的响应
+     * @param request 新手机号及两条验证码
+     */
+    @PutMapping("/phone")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePhone(@AuthenticationPrincipal LoginUser user, Authentication authentication,
+                            HttpServletRequest http, HttpServletResponse response,
+                            @RequestBody @Valid ChangePhoneDTO request) {
+        phoneChangeService.changePhone(user, http.getSession().getId(), request);
+        sessions.getAllSessions(user, false).forEach(SessionInformation::expireNow);
+        logoutHandler.logout(http, response, authentication);
     }
 
     /**

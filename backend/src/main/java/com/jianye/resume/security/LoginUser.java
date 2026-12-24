@@ -42,4 +42,16 @@ public final class LoginUser extends User {
     public UUID getId() {
         return id;
     }
+
+    /** 会话注册表按账号标识分组，手机号换绑或重新注册时不会影响其他账号。 */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof LoginUser user && id.equals(user.id);
+    }
+
+    /** 与账号标识相等规则保持一致。 */
+    @Override
+    public int hashCode() {
+        return id.hashCode();
+    }
 }

@@ -25,9 +25,18 @@ public interface AccountService extends UserDetailsService {
     /**
      * 查询本机模拟短信是否可用。
      *
-     * @return 是否启用注册、登录和找回密码的模拟短信
+     * @return 是否启用注册、登录、换号及找回密码的模拟短信
      */
     boolean isLocalSmsEnabled();
+
+    /**
+     * 认证完成时核对当前账号和手机号的绑定关系。
+     *
+     * @param accountId 账号标识
+     * @param phone 认证时使用的手机号
+     * @return 当前绑定是否仍然有效
+     */
+    boolean isPhoneBound(UUID accountId, String phone);
 
     /**
      * 向未注册的手机号发送注册验证码。

@@ -69,7 +69,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
             throw new BusinessException(BusinessException.Reason.INVALID_SMS_CODE);
         }
         String newHash = passwordEncoder.encode(request.newPassword());
-        if (accountMapper.updatePasswordHash(account.getId(), account.getPasswordHash(), newHash) != 1) {
+        if (accountMapper.updatePasswordHash(account, newHash) != 1) {
             throw new BusinessException(BusinessException.Reason.PASSWORD_CHANGED);
         }
         // 找回时没有可保留的登录会话，原设备下一次访问必须重新认证。
