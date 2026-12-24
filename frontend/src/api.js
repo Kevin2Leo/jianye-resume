@@ -170,6 +170,25 @@ export const changePassword = (session, values) =>
   request('/account/password', { method: 'PUT', session, body: values });
 
 /**
+ * 为本次换号申请验证码。原手机号由服务端读取，浏览器只指定接收方和新号码。
+ * @param {Session} session 当前登录会话。
+ * @param {string} newPhone 待绑定手机号。
+ * @param {'OLD' | 'NEW'} target 接收验证码的一方。
+ * @returns {Promise<void>} 模拟短信已受理。
+ */
+export const requestPhoneChangeCode = (session, newPhone, target) =>
+  request('/account/phone/code', { method: 'POST', session, body: { newPhone, target } });
+
+/**
+ * 同时提交两侧的验证码，成功后本次会话结束。
+ * @param {Session} session 当前登录会话。
+ * @param {{newPhone: string, oldCode: string, newCode: string}} values 换号表单。
+ * @returns {Promise<void>} 账号已绑定至新手机号。
+ */
+export const changePhone = (session, values) =>
+  request('/account/phone', { method: 'PUT', session, body: values });
+
+/**
  * @param {Session} session 要退出的会话。
  * @returns {Promise<void>} 服务端注销会话后完成。
  */

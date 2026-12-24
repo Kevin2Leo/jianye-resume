@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { MessageSquareText, Phone } from 'lucide-react';
 import { requestLoginCode, requestRegistrationCode, requestResetCode } from './api.js';
+import { useSmsCooldown } from './use-sms-cooldown.js';
 
 const senders = {
   sms: requestLoginCode,
@@ -29,25 +30,11 @@ export function PhoneFields({ purpose, phone, setPhone, setError, sending, setSe
   const phoneRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const codeRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   // 同一手机号可以分别申请注册和登录验证码，不共用倒计时。
-  const [deliveries, setDeliveries] = useState(
-    /** @type {Record<string, {phone: string, deadline: number}>} */ ({}),
-  );
-  const [now, setNow] = useState(0);
-  const delivery = deliveries[purpose];
-  const sent = delivery?.phone === phone;
-  const deadline = sent ? delivery.deadline : 0;
-  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const [deliveries, setDeliveries] = useState(/** @type {Record<string, string>} */ ({}));
+  const { start, secondsLeft } = useSmsCooldown();
+  const sent = deliveries[purpose] === phone;
+  const seconds = secondsLeft(purpose + phone);
   const waiting = seconds > 0;
-  const ticking = Object.values(deliveries).some((entry) => entry.deadline > now);
-
-  // 切换到其他登录方式时仍然计时，所有用途的冷却结束后再停表。
-  useEffect(() => {
-    if (!ticking) {
-      return undefined;
-    }
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [ticking]);
 
   const sendCode = async () => {
     if (purpose === 'password' || sending || waiting || !phoneRef.current.reportValidity()) {
@@ -57,9 +44,8 @@ export function PhoneFields({ purpose, phone, setPhone, setError, sending, setSe
     setError('');
     try {
       await senders[purpose](phone);
-      const sentAt = Date.now();
-      setNow(sentAt);
-      setDeliveries((entries) => ({ ...entries, [purpose]: { phone, deadline: sentAt + 60000 } }));
+      start(purpose + phone);
+      setDeliveries((entries) => ({ ...entries, [purpose]: phone }));
       codeRef.current.value = '';
     } catch (failure) {
       setError(sendErrors[failure.status] || '暂时无法发送验证码，请稍后重试');

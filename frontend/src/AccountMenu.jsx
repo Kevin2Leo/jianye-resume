@@ -133,6 +133,7 @@ export function AccountMenu({ session, store, endSession, notify }) {
       {profile && (
         <ProfileDialog
           session={session}
+          store={store}
           initialEmail={profile.email}
           endSession={endSession}
           onDismiss={() => setProfile(null)}

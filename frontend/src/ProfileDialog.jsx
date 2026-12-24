@@ -1,10 +1,11 @@
 import React, { useId, useState } from 'react';
-import { Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react';
+import { Eye, EyeOff, LockKeyhole, Phone, UserRound } from 'lucide-react';
+import { ChangePhoneForm } from './ChangePhoneForm.jsx';
 import { changePassword, updateProfile } from './api.js';
 import { Dialog } from './Dialog.jsx';
 import { IconButton } from './IconButton.jsx';
 
-/** @import { Session, EndSession, Notify } from './types' */
+/** @import { Session, EndSession, Notify, LibraryStore } from './types' */
 
 /**
  * 每个密码框独立控制可见性，明文只在提交时从表单读取。
@@ -39,25 +40,27 @@ function PasswordField({ name, label, placeholder, minLength }) {
 }
 
 /**
- * 邮箱和密码分开提交。切换页面保留未保存的邮箱，卸载密码框以清空密码。
+ * 资料、改密和换号分别提交。切换时保留未保存的邮箱，清空密码和验证码。
  * @param {object} props 个人信息对话框参数。
  * @param {Session} props.session 当前登录会话。
+ * @param {LibraryStore} props.store 换号前同步当前账号的简历草稿。
  * @param {string} props.initialEmail 已保存的联系邮箱。
  * @param {EndSession} props.endSession 会话失效回调。
  * @param {() => void} props.onDismiss 关闭对话框。
  * @param {Notify} props.notify 保存成功提示。
  */
-export function ProfileDialog({ session, initialEmail, endSession, onDismiss, notify }) {
+export function ProfileDialog({ session, store, initialEmail, endSession, onDismiss, notify }) {
   const [email, setEmail] = useState(initialEmail);
-  const [editingPassword, setEditingPassword] = useState(false);
+  const [page, setPage] = useState('profile');
+  const editingPassword = page === 'password';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const minimum = session.passwordMinLength ?? 10;
   const submitLabel = editingPassword ? '确认修改' : '保存';
 
-  const switchPage = (password) => {
-    setEditingPassword(password);
+  const switchPage = (next) => {
+    setPage(next);
     setError('');
     setMessage('');
   };
@@ -91,7 +94,7 @@ export function ProfileDialog({ session, initialEmail, endSession, onDismiss, no
         return setError('新密码不能与原密码相同');
       }
       await changePassword(session, { currentPassword, newPassword, confirmPassword });
-      switchPage(false);
+      switchPage('profile');
       setMessage('密码已修改，其他设备需使用新密码重新登录。');
     } catch (failure) {
       if (failure.status === 401 || failure.status === 403) {
@@ -115,9 +118,9 @@ export function ProfileDialog({ session, initialEmail, endSession, onDismiss, no
       <div className="profile-options" role="group" aria-label="个人信息设置">
         <button
           type="button"
-          aria-pressed={!editingPassword}
+          aria-pressed={page === 'profile'}
           disabled={busy}
-          onClick={() => switchPage(false)}
+          onClick={() => switchPage('profile')}
         >
           <UserRound size={16} aria-hidden="true" />
           基本资料
@@ -126,72 +129,94 @@ export function ProfileDialog({ session, initialEmail, endSession, onDismiss, no
           type="button"
           aria-pressed={editingPassword}
           disabled={busy}
-          onClick={() => switchPage(true)}
+          onClick={() => switchPage('password')}
         >
           <LockKeyhole size={16} aria-hidden="true" />
           修改密码
         </button>
+        {session.localSmsEnabled && (
+          <button
+            type="button"
+            aria-pressed={page === 'phone'}
+            disabled={busy}
+            onClick={() => switchPage('phone')}
+          >
+            <Phone size={16} aria-hidden="true" />
+            更换手机号
+          </button>
+        )}
       </div>
       {message && (
         <div role="status" className="profile-success">
           {message}
         </div>
       )}
-      <form key={String(editingPassword)} className="account-profile" onSubmit={save}>
-        <fieldset disabled={busy} onInput={() => setError('')}>
-          {editingPassword ? (
-            <>
-              <input type="hidden" autoComplete="username" value={session.user.phone} />
-              <PasswordField name="currentPassword" label="原密码" placeholder="请输入原密码" />
-              <PasswordField
-                name="newPassword"
-                label="新密码"
-                placeholder={`请设置 ${minimum} 至 128 位新密码`}
-                minLength={minimum}
-              />
-              <PasswordField
-                name="confirmPassword"
-                label="确认新密码"
-                placeholder="请再次输入新密码"
-                minLength={minimum}
-              />
-              <p>本设备保持登录，其他设备需重新登录。</p>
-            </>
-          ) : (
-            <>
-              <label>
-                登录手机号
-                <input type="tel" value={session.user.phone} readOnly />
-              </label>
-              <label>
-                联系邮箱（选填）
-                <input
-                  type="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  placeholder="请输入联系邮箱"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+      {page === 'phone' ? (
+        <ChangePhoneForm
+          session={session}
+          store={store}
+          endSession={endSession}
+          onDismiss={onDismiss}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : (
+        <form key={page} className="account-profile" onSubmit={save}>
+          <fieldset disabled={busy} onInput={() => setError('')}>
+            {editingPassword ? (
+              <>
+                <input type="hidden" autoComplete="username" value={session.user.phone} />
+                <PasswordField name="currentPassword" label="原密码" placeholder="请输入原密码" />
+                <PasswordField
+                  name="newPassword"
+                  label="新密码"
+                  placeholder={`请设置 ${minimum} 至 128 位新密码`}
+                  minLength={minimum}
                 />
-              </label>
-              <p>邮箱仅用于个人联系，不用于登录。修改后不会更改简历中的联系方式。</p>
-            </>
+                <PasswordField
+                  name="confirmPassword"
+                  label="确认新密码"
+                  placeholder="请再次输入新密码"
+                  minLength={minimum}
+                />
+                <p>本设备保持登录，其他设备需重新登录。</p>
+              </>
+            ) : (
+              <>
+                <label>
+                  登录手机号
+                  <input type="tel" value={session.user.phone} readOnly />
+                </label>
+                <label>
+                  联系邮箱（选填）
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    maxLength={254}
+                    placeholder="请输入联系邮箱"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </label>
+                <p>邮箱仅用于个人联系，不用于登录。修改后不会更改简历中的联系方式。</p>
+              </>
+            )}
+          </fieldset>
+          {error && (
+            <div className="auth-error" role="alert">
+              {error}
+            </div>
           )}
-        </fieldset>
-        {error && (
-          <div className="auth-error" role="alert">
-            {error}
+          <div className="dialog-actions">
+            <button type="button" className="outline" disabled={busy} onClick={onDismiss}>
+              取消
+            </button>
+            <button type="submit" className="primary" disabled={busy}>
+              {busy ? '保存中…' : submitLabel}
+            </button>
           </div>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="outline" disabled={busy} onClick={onDismiss}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? '保存中…' : submitLabel}
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
     </Dialog>
   );
 }

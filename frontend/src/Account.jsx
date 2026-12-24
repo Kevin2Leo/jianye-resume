@@ -58,25 +58,28 @@ function Cover() {
  * @param {object} props 登录和注册选项。
  * @param {(session: Session) => void} props.onSession 登录成功回调。
  * @param {string} props.notice 会话失效提示。
+ * @param {string} props.changedPhone 换号成功后预填的新手机号。
  * @param {number} props.passwordMinLength 后端要求的最短注册密码长度。
  * @param {boolean} props.localSmsEnabled 是否开放验证码登录、注册和找回密码。
  */
-function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
+function Login({ onSession, notice, changedPhone, passwordMinLength, localSmsEnabled }) {
   const [mode, setMode] = useState(/** @type {'password' | 'sms' | 'register'} */ ('password'));
   const [recovering, setRecovering] = useState(false);
-  const [resetSuccess, setResetSuccess] = useState(false);
+  const [successMessage, setSuccessMessage] = useState(
+    changedPhone ? '手机号已更换，请使用新手机号重新登录。' : '',
+  );
   const [visible, setVisible] = useState(false);
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(changedPhone);
   const register = mode === 'register';
   const sms = mode === 'sms';
   const actionLabel = register ? '注册并登录' : '登录';
 
   const switchMode = (next) => {
     setError('');
-    setResetSuccess(false);
+    setSuccessMessage('');
     setVisible(false);
     setMode(next);
   };
@@ -97,7 +100,7 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
     }
     setBusy(true);
     setError('');
-    setResetSuccess(false);
+    setSuccessMessage('');
     try {
       const session = sms
         ? await signInByCode(phone.trim(), code)
@@ -118,7 +121,7 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
         onBack={(number, success) => {
           setPhone(number);
           setRecovering(false);
-          setResetSuccess(success);
+          setSuccessMessage(success ? '密码已重置，请使用新密码登录。' : '');
         }}
       />
     );
@@ -204,12 +207,12 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
             </span>
           </label>
         )}
-        {resetSuccess && (
+        {successMessage && (
           <div className="auth-success" role="status">
-            密码已重置，请使用新密码登录。
+            {successMessage}
           </div>
         )}
-        {!resetSuccess && (error || notice) && (
+        {!successMessage && (error || notice) && (
           <div className="auth-error" role="alert">
             {error || notice}
           </div>
@@ -308,9 +311,11 @@ export function AccountGate({ editor }) {
   const [passwordMinLength, setPasswordMinLength] = useState(10);
   const [localSmsEnabled, setLocalSmsEnabled] = useState(false);
   const [notice, setNotice] = useState('');
-  const endSession = useCallback((reason = '') => {
+  const [changedPhone, setChangedPhone] = useState('');
+  const endSession = useCallback((reason = '', number = '') => {
     setSession(null);
     setNotice(reason);
+    setChangedPhone(number);
   }, []);
   useEffect(() => {
     let active = true;
@@ -352,6 +357,7 @@ export function AccountGate({ editor }) {
         <Cover />
         <div className="auth-panel">
           <Login
+            changedPhone={changedPhone}
             notice={notice}
             onSession={setSession}
             passwordMinLength={passwordMinLength}
