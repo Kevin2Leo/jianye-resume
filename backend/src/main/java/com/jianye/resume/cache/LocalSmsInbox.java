@@ -3,8 +3,10 @@ package com.jianye.resume.cache;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import com.jianye.resume.exception.BusinessException;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -19,12 +21,16 @@ import org.springframework.stereotype.Component;
 @Component
 public class LocalSmsInbox {
 
-    private static final String PREFIX = "jianye:local:reset:";
+    /** 两个场景使用独立的收件箱、冷却时间和错误计数。 */
+    private static final String REGISTER_PREFIX = "jianye:local:register:";
+    private static final String RESET_PREFIX = "jianye:local:reset:";
+    private static final String REGISTER_VERSION = "register";
+    private static final Set<String> LOCAL_HOSTS = Set.of("127.0.0.1", "::1", "localhost");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int CODE_RANGE = 1_000_000;
 
     /**
-     * 一次完成来源限流、号码冷却和验证码替换。未注册的号码同样参与限流，但不投递短信。
+     * 一次完成来源限流、号码冷却和验证码替换。不符合投递条件的号码同样参与限流。
      * 新验证码有效期为 5 分钟，每个号码 60 秒内只可发送一次、每小时最多 5 次。
      */
     private static final DefaultRedisScript<Long> SEND = new DefaultRedisScript<>("""
@@ -57,14 +63,51 @@ public class LocalSmsInbox {
             """, Long.class);
 
     private final StringRedisTemplate redis;
+    private final boolean enabled;
 
     /**
      * 创建本地模拟短信收件箱。
      *
      * @param redis 字符串 Redis 客户端
+     * @param environment 仅允许在使用回环地址的开发环境启用模拟短信
      */
-    public LocalSmsInbox(StringRedisTemplate redis) {
+    public LocalSmsInbox(StringRedisTemplate redis, Environment environment) {
         this.redis = redis;
+        this.enabled = environment.matchesProfiles("local & !prod & !production")
+                && LOCAL_HOSTS.contains(environment.getProperty("server.address", ""))
+                && LOCAL_HOSTS.contains(environment.getProperty("spring.data.redis.host", ""))
+                && !environment.containsProperty("spring.data.redis.url");
+    }
+
+    /**
+     * 返回注册和找回密码共用的本地短信开关。
+     *
+     * @return 当前环境是否允许模拟短信
+     */
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * 只向未注册的手机号投递注册验证码。
+     *
+     * @param phone 注册手机号
+     * @param clientIp 请求来源地址
+     * @param available 手机号尚未注册
+     */
+    public void sendRegistration(String phone, String clientIp, boolean available) {
+        send(REGISTER_PREFIX, phone, clientIp, available ? REGISTER_VERSION : "");
+    }
+
+    /**
+     * 单次核销指定手机号的注册验证码。
+     *
+     * @param phone 注册手机号
+     * @param code 六位验证码
+     * @return 是否核销成功
+     */
+    public boolean consumeRegistration(String phone, String code) {
+        return execute(CONSUME, List.of(REGISTER_PREFIX + phone), REGISTER_VERSION, code);
     }
 
     /**
@@ -74,10 +117,14 @@ public class LocalSmsInbox {
      * @param clientIp 请求来源地址
      * @param version 账号凭据版本，未注册手机号传空字符串
      */
-    public void send(String phone, String clientIp, String version) {
+    public void sendReset(String phone, String clientIp, String version) {
+        send(RESET_PREFIX, phone, clientIp, version);
+    }
+
+    private void send(String prefix, String phone, String clientIp, String version) {
         String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(CODE_RANGE));
-        List<String> keys = List.of(PREFIX + phone, PREFIX + "cooldown:" + phone,
-                PREFIX + "hour:" + phone, PREFIX + "ip:" + clientIp);
+        List<String> keys = List.of(prefix + phone, prefix + "cooldown:" + phone,
+                prefix + "hour:" + phone, prefix + "ip:" + clientIp);
         if (!execute(SEND, keys, version, code)) {
             throw new BusinessException(BusinessException.Reason.SMS_RATE_LIMITED);
         }
@@ -91,11 +138,14 @@ public class LocalSmsInbox {
      * @param code 用户输入的验证码
      * @return 是否核销成功
      */
-    public boolean consume(String phone, String version, String code) {
-        return execute(CONSUME, List.of(PREFIX + phone), version, code);
+    public boolean consumeReset(String phone, String version, String code) {
+        return execute(CONSUME, List.of(RESET_PREFIX + phone), version, code);
     }
 
     private boolean execute(DefaultRedisScript<Long> script, List<String> keys, String version, String code) {
+        if (!enabled) {
+            throw new BusinessException(BusinessException.Reason.SMS_UNAVAILABLE);
+        }
         try {
             Long result = redis.execute(script, keys, version, code);
             if (result == null) {

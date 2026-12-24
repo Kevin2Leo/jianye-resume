@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import com.jianye.resume.cache.LocalSmsInbox;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -52,6 +53,7 @@ class ResumeApiTest {
 
     /** 仅用于独立内存库中的测试账号。 */
     private static final String TEST_PASSWORD = "123456";
+    private static final String REGISTRATION_CODE = "023456";
 
     @LocalServerPort
     private int port;
@@ -67,6 +69,11 @@ class ResumeApiTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
     private final String phone = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+
+    @BeforeEach
+    void enableLocalSms() {
+        when(inbox.isEnabled()).thenReturn(true);
+    }
 
     /**
      * 每个实例持有独立的会话 Cookie，模拟不同浏览器中的登录用户。
@@ -111,9 +118,19 @@ class ResumeApiTest {
         }
 
         int register(String number, String secret) throws Exception {
+            // 为其他业务场景准备账号时，仅在当前号码上模拟一次成功核销。
+            when(inbox.consumeRegistration(number.strip(), REGISTRATION_CODE)).thenReturn(true, false);
+            return register(number, secret, REGISTRATION_CODE);
+        }
+
+        HttpResponse<String> requestRegistrationCode(String number) throws Exception {
+            return send("/auth/register/code", "{\"phone\":\"" + number + "\"}");
+        }
+
+        int register(String number, String secret, String code) throws Exception {
             return send("/auth/register", """
-                    {"phone":"%s","password":"%s"}
-                    """.formatted(number, secret)).statusCode();
+                    {"phone":"%s","password":"%s","code":"%s"}
+                    """.formatted(number, secret, code)).statusCode();
         }
 
         int login(String number, String secret) throws Exception {
@@ -200,6 +217,61 @@ class ResumeApiTest {
     }
 
     @Test
+    @DisplayName("注册验证码仅允许匿名会话申请，已注册的号码不再投递")
+    void registrationCodeRequiresAnonymousSessionAndCsrf() throws Exception {
+        try (var browser = new Browser()) {
+            assertEquals(403, browser.requestRegistrationCode(phone).statusCode());
+            browser.session();
+            assertEquals(400, browser.requestRegistrationCode("invalid").statusCode());
+            var response = browser.requestRegistrationCode(" " + phone + " ");
+            assertEquals(204, response.statusCode());
+            assertTrue(response.body().isEmpty());
+            verify(inbox).sendRegistration(eq(phone), anyString(), eq(true));
+            assertEquals(201, browser.register(phone, TEST_PASSWORD));
+            assertEquals(204, browser.requestRegistrationCode(phone).statusCode());
+            verify(inbox).sendRegistration(eq(phone), anyString(), eq(false));
+            assertEquals(204, browser.login(phone, TEST_PASSWORD));
+            browser.session();
+            assertEquals(403, browser.requestRegistrationCode(phone).statusCode());
+            assertEquals(403, browser.register(phone, TEST_PASSWORD, REGISTRATION_CODE));
+        }
+    }
+
+    @Test
+    @DisplayName("注册前必须核销本手机号的六位验证码，密码格式错误不消耗验证码")
+    void registrationRequiresMatchingCode() throws Exception {
+        String other = Long.toString(PHONE_SEQUENCE.incrementAndGet());
+        try (var browser = new Browser()) {
+            browser.session();
+            String missingCode = """
+                    {"phone":"%s","password":"%s"}
+                    """.formatted(phone, TEST_PASSWORD);
+            assertEquals(400, browser.send("/auth/register", missingCode).statusCode());
+            assertEquals(400, browser.register(phone, TEST_PASSWORD, "23456"));
+            assertEquals(400, browser.register(phone, TEST_PASSWORD, "a23456"));
+            assertEquals(422, browser.register(phone, TEST_PASSWORD, "111111"));
+            when(inbox.consumeRegistration(phone, REGISTRATION_CODE)).thenReturn(true, false);
+            assertEquals(422, browser.register(other, TEST_PASSWORD, REGISTRATION_CODE));
+            assertEquals(400, browser.register(phone, "short", REGISTRATION_CODE));
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM accounts WHERE phone IN (?, ?)")
+                    .params(phone, other).query(Integer.class).single());
+            assertEquals(201, browser.register(phone, TEST_PASSWORD, REGISTRATION_CODE));
+            verify(inbox).consumeRegistration(phone, REGISTRATION_CODE);
+            assertEquals(204, browser.login(phone, TEST_PASSWORD));
+        }
+    }
+
+    @Test
+    @DisplayName("未开启本地模拟短信时，不能直接提交验证码注册")
+    void disabledSmsBlocksRegistration() throws Exception {
+        when(inbox.isEnabled()).thenReturn(false);
+        try (var browser = new Browser()) {
+            assertFalse(mapper.readTree(browser.session()).get("localSmsEnabled").asBoolean());
+            assertEquals(503, browser.register(phone, TEST_PASSWORD, REGISTRATION_CODE));
+        }
+    }
+
+    @Test
     @DisplayName("手机号格式受限，旧版邮箱参数不能注册或登录")
     void rejectsEmailAndInvalidPhones() throws Exception {
         try (var browser = new Browser()) {
@@ -262,7 +334,7 @@ class ResumeApiTest {
             var response = browser.requestCode(phone);
             assertEquals(204, response.statusCode());
             assertTrue(response.body().isEmpty());
-            verify(inbox).send(eq(phone), anyString(), eq(""));
+            verify(inbox).sendReset(eq(phone), anyString(), eq(""));
             assertEquals(422, browser.resetPassword(phone, "000001", "abcdef", "abcdef"));
             browser.signUp(phone);
             assertEquals(403, browser.requestCode(phone).statusCode());
@@ -285,9 +357,9 @@ class ResumeApiTest {
             assertEquals(204, response.statusCode());
             assertTrue(response.body().isEmpty());
             var version = ArgumentCaptor.forClass(String.class);
-            verify(inbox).send(eq(phone), anyString(), version.capture());
+            verify(inbox).sendReset(eq(phone), anyString(), version.capture());
             assertFalse(version.getValue().isBlank());
-            when(inbox.consume(phone, version.getValue(), code)).thenReturn(true);
+            when(inbox.consumeReset(phone, version.getValue(), code)).thenReturn(true);
             assertEquals(400, recovery.resetPassword(phone, "12345", next, next));
             assertEquals(400, recovery.resetPassword(phone, code, next, "different"));
             assertEquals(400, recovery.resetPassword(phone, code, "short", "short"));
@@ -296,7 +368,7 @@ class ResumeApiTest {
             assertEquals(200, owner.send(resume, null).statusCode());
             assertEquals(204, recovery.resetPassword(phone, code, next, next));
             assertEquals(422, recovery.resetPassword(phone, code, "abcdef", "abcdef"));
-            verify(inbox).consume(phone, version.getValue(), code);
+            verify(inbox).consumeReset(phone, version.getValue(), code);
             assertEquals(401, owner.send(resume, null).statusCode());
             assertEquals(200, other.send("/account/profile", null).statusCode());
             assertEquals(401, recovery.send(resume, null).statusCode());

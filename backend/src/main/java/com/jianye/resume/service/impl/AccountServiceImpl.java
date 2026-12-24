@@ -3,6 +3,7 @@ package com.jianye.resume.service.impl;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.jianye.resume.cache.LocalSmsInbox;
 import com.jianye.resume.entity.AccountDO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.mapper.AccountMapper;
@@ -29,6 +30,9 @@ public class AccountServiceImpl implements AccountService {
     /** 与登录认证共用的密码编码器。 */
     private final PasswordEncoder passwordEncoder;
 
+    /** 注册验证码与找回密码验证码使用不同的 Redis 键。 */
+    private final LocalSmsInbox inbox;
+
     /** 新设置的密码需满足当前环境的最短长度，已注册账号仍能使用原密码登录。 */
     private final int passwordMinLength;
 
@@ -37,12 +41,14 @@ public class AccountServiceImpl implements AccountService {
      *
      * @param accountMapper 账号持久层接口
      * @param passwordEncoder 密码编码器
+     * @param inbox 本地模拟短信收件箱
      * @param passwordMinLength 注册和修改密码的最短长度
      */
-    public AccountServiceImpl(AccountMapper accountMapper, PasswordEncoder passwordEncoder,
+    public AccountServiceImpl(AccountMapper accountMapper, PasswordEncoder passwordEncoder, LocalSmsInbox inbox,
                               @Value("${jianye.registration-min-length}") int passwordMinLength) {
         this.accountMapper = accountMapper;
         this.passwordEncoder = passwordEncoder;
+        this.inbox = inbox;
         this.passwordMinLength = passwordMinLength;
     }
 
@@ -52,20 +58,42 @@ public class AccountServiceImpl implements AccountService {
         return passwordMinLength;
     }
 
-    private String encodeNewPassword(String password) {
-        if (password.length() < passwordMinLength) {
-            throw new BusinessException(BusinessException.Reason.INVALID_NEW_PASSWORD);
-        }
-        return passwordEncoder.encode(password);
+    /** {@inheritDoc} */
+    @Override
+    public boolean isLocalSmsEnabled() {
+        return inbox.isEnabled();
     }
 
     /** {@inheritDoc} */
     @Override
-    public void register(String phone, String password) {
+    public void requestRegistrationCode(String phone, String clientIp) {
+        inbox.sendRegistration(phone, clientIp, !accountMapper.existsByPhone(phone));
+    }
+
+    private void validatePasswordLength(String password) {
+        if (password.length() < passwordMinLength) {
+            throw new BusinessException(BusinessException.Reason.INVALID_NEW_PASSWORD);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void register(String phone, String code, String password) {
+        if (!isLocalSmsEnabled()) {
+            throw new BusinessException(BusinessException.Reason.SMS_UNAVAILABLE);
+        }
+        // 表单校验失败不消耗验证码。核销成功后才生成密码摘要并尝试写入账号。
+        validatePasswordLength(password);
+        if (accountMapper.existsByPhone(phone)) {
+            throw new BusinessException(BusinessException.Reason.PHONE_REGISTERED);
+        }
+        if (!inbox.consumeRegistration(phone, code)) {
+            throw new BusinessException(BusinessException.Reason.INVALID_SMS_CODE);
+        }
         AccountDO account = new AccountDO();
         account.setId(UUID.randomUUID().toString());
         account.setPhone(phone);
-        account.setPasswordHash(encodeNewPassword(password));
+        account.setPasswordHash(passwordEncoder.encode(password));
         try {
             // 依靠手机号唯一索引处理并发注册，避免先查后写产生竞态。
             accountMapper.insert(account);
@@ -114,7 +142,8 @@ public class AccountServiceImpl implements AccountService {
         if (account == null || !passwordEncoder.matches(currentPassword, account.getPasswordHash())) {
             throw new BusinessException(BusinessException.Reason.INCORRECT_PASSWORD);
         }
-        String newHash = encodeNewPassword(newPassword);
+        validatePasswordLength(newPassword);
+        String newHash = passwordEncoder.encode(newPassword);
         if (accountMapper.updatePasswordHash(id, account.getPasswordHash(), newHash) != 1) {
             throw new BusinessException(BusinessException.Reason.PASSWORD_CHANGED);
         }

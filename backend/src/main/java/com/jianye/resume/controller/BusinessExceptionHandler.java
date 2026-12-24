@@ -29,7 +29,7 @@ public class BusinessExceptionHandler {
     public ProblemDetail handleBusinessException(BusinessException exception) {
         HttpStatus status = switch (exception.getReason()) {
             case INVALID_NEW_PASSWORD -> HttpStatus.BAD_REQUEST;
-            case INCORRECT_PASSWORD, INVALID_RESET_CODE -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case INCORRECT_PASSWORD, INVALID_SMS_CODE -> HttpStatus.UNPROCESSABLE_CONTENT;
             case SMS_RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case SMS_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case PHONE_REGISTERED, PASSWORD_CHANGED, REVISION_CONFLICT, IMPORT_CONFLICT -> HttpStatus.CONFLICT;

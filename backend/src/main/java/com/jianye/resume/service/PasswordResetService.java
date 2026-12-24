@@ -11,13 +11,6 @@ import com.jianye.resume.dto.ResetPasswordDTO;
 public interface PasswordResetService {
 
     /**
-     * 返回本机模拟短信是否启用，供登录页决定是否显示找回入口。
-     *
-     * @return 当前环境是否允许本地模拟
-     */
-    boolean isLocalSmsEnabled();
-
-    /**
      * 对登录手机号和来源地址限流，向已注册账号发送验证码。
      *
      * @param phone 登录手机号

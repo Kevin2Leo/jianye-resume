@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.Set;
 import java.util.UUID;
 
 import com.jianye.resume.cache.LocalSmsInbox;
@@ -15,7 +14,6 @@ import com.jianye.resume.mapper.AccountMapper;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountService;
 import com.jianye.resume.service.PasswordResetService;
-import org.springframework.core.env.Environment;
 import org.springframework.security.core.session.SessionInformation;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,14 +28,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class PasswordResetServiceImpl implements PasswordResetService {
 
-    private static final Set<String> LOCAL_HOSTS = Set.of("127.0.0.1", "::1", "localhost");
-
     private final AccountMapper accountMapper;
     private final AccountService accountService;
     private final LocalSmsInbox inbox;
     private final PasswordEncoder passwordEncoder;
     private final SessionRegistry sessions;
-    private final boolean localSmsEnabled;
 
     /**
      * 本地模拟只在开发配置下启用，后端和 Redis 均须使用回环地址。
@@ -47,33 +42,22 @@ public class PasswordResetServiceImpl implements PasswordResetService {
      * @param inbox 模拟短信收件箱
      * @param passwordEncoder 账号密码编码器
      * @param sessions 当前实例的登录会话注册表
-     * @param environment 当前运行环境
      */
     public PasswordResetServiceImpl(AccountMapper accountMapper, AccountService accountService,
                                     LocalSmsInbox inbox, PasswordEncoder passwordEncoder,
-                                    SessionRegistry sessions, Environment environment) {
+                                    SessionRegistry sessions) {
         this.accountMapper = accountMapper;
         this.accountService = accountService;
         this.inbox = inbox;
         this.passwordEncoder = passwordEncoder;
         this.sessions = sessions;
-        this.localSmsEnabled = environment.matchesProfiles("local & !prod & !production")
-                && LOCAL_HOSTS.contains(environment.getProperty("server.address", ""))
-                && LOCAL_HOSTS.contains(environment.getProperty("spring.data.redis.host", ""))
-                && !environment.containsProperty("spring.data.redis.url");
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public boolean isLocalSmsEnabled() {
-        return localSmsEnabled;
     }
 
     /** {@inheritDoc} */
     @Override
     public void requestCode(String phone, String clientIp) {
-        AccountDO account = findAccount(phone);
-        inbox.send(phone, clientIp, version(account));
+        AccountDO account = accountMapper.getByPhone(phone);
+        inbox.sendReset(phone, clientIp, version(account));
     }
 
     /** {@inheritDoc} */
@@ -83,9 +67,9 @@ public class PasswordResetServiceImpl implements PasswordResetService {
                 || !request.newPassword().equals(request.confirmPassword())) {
             throw new BusinessException(BusinessException.Reason.INVALID_NEW_PASSWORD);
         }
-        AccountDO account = findAccount(request.phone());
-        if (!inbox.consume(request.phone(), version(account), request.code()) || account == null) {
-            throw new BusinessException(BusinessException.Reason.INVALID_RESET_CODE);
+        AccountDO account = accountMapper.getByPhone(request.phone());
+        if (!inbox.consumeReset(request.phone(), version(account), request.code()) || account == null) {
+            throw new BusinessException(BusinessException.Reason.INVALID_SMS_CODE);
         }
         String newHash = passwordEncoder.encode(request.newPassword());
         if (accountMapper.updatePasswordHash(account.getId(), account.getPasswordHash(), newHash) != 1) {
@@ -94,13 +78,6 @@ public class PasswordResetServiceImpl implements PasswordResetService {
         // 找回时没有可保留的登录会话，原设备下一次访问必须重新认证。
         LoginUser user = new LoginUser(UUID.fromString(account.getId()), account.getPhone(), newHash);
         sessions.getAllSessions(user, false).forEach(SessionInformation::expireNow);
-    }
-
-    private AccountDO findAccount(String phone) {
-        if (!localSmsEnabled) {
-            throw new BusinessException(BusinessException.Reason.SMS_UNAVAILABLE);
-        }
-        return accountMapper.getByPhone(phone);
     }
 
     /** 使用凭据的指纹绑定验证码，密码变更后旧验证码不再有效。 */

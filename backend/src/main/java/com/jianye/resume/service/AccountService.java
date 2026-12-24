@@ -23,13 +23,29 @@ public interface AccountService extends UserDetailsService {
     int getPasswordMinLength();
 
     /**
+     * 查询本机模拟短信是否可用。
+     *
+     * @return 是否启用注册和找回密码的模拟短信
+     */
+    boolean isLocalSmsEnabled();
+
+    /**
+     * 向未注册的手机号发送注册验证码。
+     *
+     * @param phone 待注册手机号
+     * @param clientIp 请求来源地址
+     */
+    void requestRegistrationCode(String phone, String clientIp);
+
+    /**
      * 使用手机号注册账号，数据库只保存密码摘要。
      *
      * @param phone 通过格式校验的手机号
+     * @param code 本次注册的验证码
      * @param password 用户设置的密码
-     * @throws BusinessException 手机号已被注册或密码不符合要求
+     * @throws BusinessException 验证码无效、短信服务不可用、手机号被占用或密码不符合要求
      */
-    void register(String phone, String password);
+    void register(String phone, String code, String password);
 
     /**
      * 按唯一登录手机号查找认证主体。

@@ -30,7 +30,7 @@ public final class BusinessException extends RuntimeException {
         /** 校验原密码后，其他请求已更新密码。 */
         PASSWORD_CHANGED,
         /** 验证码错误、过期或已经使用。 */
-        INVALID_RESET_CODE,
+        INVALID_SMS_CODE,
         /** 短信请求过于频繁。 */
         SMS_RATE_LIMITED,
         /** 短信服务尚未配置或暂时不可用。 */

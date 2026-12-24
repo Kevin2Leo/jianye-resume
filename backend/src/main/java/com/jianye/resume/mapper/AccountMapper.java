@@ -13,6 +13,16 @@ import com.jianye.resume.entity.AccountDO;
 public interface AccountMapper extends BaseMapper<AccountDO> {
 
     /**
+     * 检查手机号是否已被占用，注册流程无需读取现有账号的密码摘要。
+     *
+     * @param phone 注册手机号
+     * @return 是否存在对应账号
+     */
+    default boolean existsByPhone(String phone) {
+        return exists(Wrappers.<AccountDO>lambdaQuery().eq(AccountDO::getPhone, phone));
+    }
+
+    /**
      * 根据唯一手机号读取登录所需的账号信息。
      *
      * @param phone 登录手机号

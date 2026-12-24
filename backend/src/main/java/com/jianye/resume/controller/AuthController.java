@@ -2,14 +2,15 @@ package com.jianye.resume.controller;
 
 import java.util.UUID;
 
+import com.jianye.resume.dto.RegisterCodeDTO;
 import com.jianye.resume.dto.RegisterDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountService;
 import com.jianye.resume.service.LegacyImportService;
-import com.jianye.resume.service.PasswordResetService;
 import com.jianye.resume.vo.LegacyImportVO;
 import com.jianye.resume.vo.SessionVO;
 import com.jianye.resume.vo.UserVO;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -41,21 +42,15 @@ public class AuthController {
     /** 旧版简历迁移服务。 */
     private final LegacyImportService legacyImportService;
 
-    /** 登录页找回入口与重置接口共用开关。 */
-    private final PasswordResetService passwordResetService;
-
     /**
      * 初始化账号和匿名工作区的接口入口。
      *
      * @param accountService 账号服务
      * @param legacyImportService 旧版简历迁移服务
-     * @param passwordResetService 找回密码服务
      */
-    public AuthController(AccountService accountService, LegacyImportService legacyImportService,
-                          PasswordResetService passwordResetService) {
+    public AuthController(AccountService accountService, LegacyImportService legacyImportService) {
         this.accountService = accountService;
         this.legacyImportService = legacyImportService;
-        this.passwordResetService = passwordResetService;
     }
 
     /**
@@ -70,7 +65,7 @@ public class AuthController {
     public SessionVO getSession(@AuthenticationPrincipal LoginUser user, CsrfToken csrfToken,
                                 @CookieValue(name = WORKSPACE_COOKIE, required = false) UUID workspaceId) {
         int passwordMinLength = accountService.getPasswordMinLength();
-        boolean localSmsEnabled = passwordResetService.isLocalSmsEnabled();
+        boolean localSmsEnabled = accountService.isLocalSmsEnabled();
         if (user == null) {
             return new SessionVO(null, csrfToken.getToken(), 0, passwordMinLength, localSmsEnabled);
         }
@@ -80,14 +75,26 @@ public class AuthController {
     }
 
     /**
-     * 注册普通用户账号。
+     * 请求注册验证码，不在响应中返回验证码或注册状态。
      *
-     * @param request 手机号和密码
+     * @param request 待注册手机号
+     * @param http 获取请求来源地址
+     */
+    @PostMapping("/register/code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestRegistrationCode(@RequestBody @Valid RegisterCodeDTO request, HttpServletRequest http) {
+        accountService.requestRegistrationCode(request.phone(), http.getRemoteAddr());
+    }
+
+    /**
+     * 校验注册验证码并创建普通用户账号。
+     *
+     * @param request 手机号、验证码和密码
      */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public void register(@RequestBody @Valid RegisterDTO request) {
-        accountService.register(request.phone(), request.password());
+        accountService.register(request.phone(), request.code(), request.password());
     }
 
     /**
