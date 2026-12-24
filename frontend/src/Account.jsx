@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Phone } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react';
 import { getSession, resumeApi, signIn } from './api.js';
 import { createLibrary } from './resumes.js';
 import { authChannel } from './auth-channel.js';
+import { PhoneFields } from './PhoneFields.jsx';
 import { PasswordResetForm } from './PasswordResetForm.jsx';
 
 /** @import { Session, EndSession, WorkspaceProps } from './types' */
@@ -11,11 +12,13 @@ import { PasswordResetForm } from './PasswordResetForm.jsx';
 
 const sessionTimeoutMs = 30 * 60 * 1000;
 const loginErrors = {
-  400: '请检查手机号格式和密码长度',
+  400: '请检查手机号、验证码和密码格式',
   401: '手机号或密码不正确',
   403: '登录状态已变化，请刷新页面后再试',
   409: '该手机号已注册，请直接登录',
+  422: '验证码错误或已失效，请核对或重新获取',
   429: '请求过于频繁，请稍后再试',
+  503: '本地模拟短信暂不可用，请检查 Redis 服务',
 };
 
 function Cover() {
@@ -56,13 +59,14 @@ function Cover() {
  * @param {(session: Session) => void} props.onSession 登录成功回调。
  * @param {string} props.notice 会话失效提示。
  * @param {number} props.passwordMinLength 后端要求的最短注册密码长度。
- * @param {boolean} props.localSmsEnabled 是否显示本地模拟短信找回入口。
+ * @param {boolean} props.localSmsEnabled 是否显示注册和找回密码入口。
  */
 function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
   const [register, setRegister] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [phone, setPhone] = useState('');
@@ -70,7 +74,7 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (busy) {
+    if (busy || sending) {
       return;
     }
     const data = new FormData(event.currentTarget);
@@ -85,7 +89,8 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
     setError('');
     setResetSuccess(false);
     try {
-      const session = await signIn(phone.trim(), password, register);
+      const code = register ? String(data.get('code') ?? '') : undefined;
+      const session = await signIn(phone.trim(), password, code);
       authChannel?.postMessage('changed');
       onSession(session);
     } catch (failure) {
@@ -108,33 +113,22 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
     );
   }
   return (
-    <form onSubmit={handleSubmit}>
+    <form className={register ? 'sms-form' : undefined} onSubmit={handleSubmit}>
       <h1>{register ? '创建账号' : '欢迎回来'}</h1>
       <p>
         {register
           ? '使用手机号注册，开始制作你的第一份简历。'
           : '使用手机号和密码登录，继续编辑你的简历。'}
       </p>
-      <fieldset disabled={busy}>
-        <label>
-          手机号
-          <span className="auth-input">
-            <Phone />
-            <input
-              type="tel"
-              inputMode="numeric"
-              pattern="1[3-9][0-9]{9}"
-              title="请输入 11 位中国大陆手机号"
-              name="phone"
-              autoComplete="username"
-              placeholder="请输入 11 位手机号"
-              maxLength={11}
-              required
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </span>
-        </label>
+      <fieldset disabled={busy || sending}>
+        <PhoneFields
+          purpose={register ? 'register' : 'login'}
+          phone={phone}
+          setPhone={setPhone}
+          setError={setError}
+          sending={sending}
+          setSending={setSending}
+        />
         <div>
           <div className="auth-password-title">
             <label htmlFor="auth-password">密码</label>
@@ -205,21 +199,23 @@ function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
           {busy ? '请稍候…' : actionLabel}
           <ArrowRight />
         </button>
-        <div className="auth-switch">
-          {register ? '已有账号？' : '还没有账号？'}
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setError('');
-              setResetSuccess(false);
-              setVisible(false);
-              setRegister(!register);
-            }}
-          >
-            {register ? '直接登录' : '注册账号'}
-          </button>
-        </div>
+        {localSmsEnabled && (
+          <div className="auth-switch">
+            {register ? '已有账号？' : '还没有账号？'}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setError('');
+                setResetSuccess(false);
+                setVisible(false);
+                setRegister(!register);
+              }}
+            >
+              {register ? '直接登录' : '注册账号'}
+            </button>
+          </div>
+        )}
       </fieldset>
     </form>
   );
