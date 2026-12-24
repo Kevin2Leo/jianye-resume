@@ -3,6 +3,7 @@ import { ArrowRight, Eye, EyeOff, LockKeyhole, Phone } from 'lucide-react';
 import { getSession, resumeApi, signIn } from './api.js';
 import { createLibrary } from './resumes.js';
 import { authChannel } from './auth-channel.js';
+import { PasswordResetForm } from './PasswordResetForm.jsx';
 
 /** @import { Session, EndSession, WorkspaceProps } from './types' */
 
@@ -55,9 +56,12 @@ function Cover() {
  * @param {(session: Session) => void} props.onSession 登录成功回调。
  * @param {string} props.notice 会话失效提示。
  * @param {number} props.passwordMinLength 后端要求的最短注册密码长度。
+ * @param {boolean} props.localSmsEnabled 是否显示本地模拟短信找回入口。
  */
-function Login({ onSession, notice, passwordMinLength }) {
+function Login({ onSession, notice, passwordMinLength, localSmsEnabled }) {
   const [register, setRegister] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [resetSuccess, setResetSuccess] = useState(false);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -79,6 +83,7 @@ function Login({ onSession, notice, passwordMinLength }) {
     }
     setBusy(true);
     setError('');
+    setResetSuccess(false);
     try {
       const session = await signIn(phone.trim(), password, register);
       authChannel?.postMessage('changed');
@@ -89,110 +94,134 @@ function Login({ onSession, notice, passwordMinLength }) {
       setBusy(false);
     }
   };
+  if (recovering) {
+    return (
+      <PasswordResetForm
+        initialPhone={phone}
+        minimum={passwordMinLength}
+        onBack={(number, success) => {
+          setPhone(number);
+          setRecovering(false);
+          setResetSuccess(success);
+        }}
+      />
+    );
+  }
   return (
-    <main className="auth">
-      <div className="logo auth-logo">
-        <img src="/logo.svg" alt="" />
-        简页
-      </div>
-      <Cover />
-      <div className="auth-panel">
-        <form onSubmit={handleSubmit}>
-          <h1>{register ? '创建账号' : '欢迎回来'}</h1>
-          <p>
-            {register
-              ? '使用手机号注册，开始制作你的第一份简历。'
-              : '使用手机号和密码登录，继续编辑你的简历。'}
-          </p>
-          <fieldset disabled={busy}>
-            <label>
-              手机号
-              <span className="auth-input">
-                <Phone />
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="1[3-9][0-9]{9}"
-                  title="请输入 11 位中国大陆手机号"
-                  name="phone"
-                  autoComplete="username"
-                  placeholder="请输入 11 位手机号"
-                  maxLength={11}
-                  required
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                />
-              </span>
-            </label>
-            <label>
-              密码
-              <span className="auth-input">
-                <LockKeyhole />
-                <input
-                  key={String(register)}
-                  type={visible ? 'text' : 'password'}
-                  name="password"
-                  autoComplete={register ? 'new-password' : 'current-password'}
-                  required
-                  maxLength={128}
-                  minLength={register ? passwordMinLength : 1}
-                  placeholder={
-                    register ? `请设置 ${passwordMinLength} 至 128 位密码` : '请输入密码'
-                  }
-                />
-                <button
-                  type="button"
-                  aria-pressed={visible}
-                  aria-label={visible ? '隐藏密码' : '显示密码'}
-                  onClick={() => setVisible(!visible)}
-                >
-                  {visible ? <EyeOff /> : <Eye />}
-                </button>
-              </span>
-            </label>
-            {register && (
-              <label>
-                确认密码
-                <span className="auth-input">
-                  <LockKeyhole />
-                  <input
-                    type="password"
-                    name="confirm"
-                    required
-                    maxLength={128}
-                    autoComplete="new-password"
-                    placeholder="再次输入密码"
-                  />
-                </span>
-              </label>
-            )}
-            {(error || notice) && (
-              <div className="auth-error" role="alert">
-                {error || notice}
-              </div>
-            )}
-            <button type="submit" className="primary">
-              {busy ? '请稍候…' : actionLabel}
-              <ArrowRight />
-            </button>
-            <div className="auth-switch">
-              {register ? '已有账号？' : '还没有账号？'}
+    <form onSubmit={handleSubmit}>
+      <h1>{register ? '创建账号' : '欢迎回来'}</h1>
+      <p>
+        {register
+          ? '使用手机号注册，开始制作你的第一份简历。'
+          : '使用手机号和密码登录，继续编辑你的简历。'}
+      </p>
+      <fieldset disabled={busy}>
+        <label>
+          手机号
+          <span className="auth-input">
+            <Phone />
+            <input
+              type="tel"
+              inputMode="numeric"
+              pattern="1[3-9][0-9]{9}"
+              title="请输入 11 位中国大陆手机号"
+              name="phone"
+              autoComplete="username"
+              placeholder="请输入 11 位手机号"
+              maxLength={11}
+              required
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+            />
+          </span>
+        </label>
+        <div>
+          <div className="auth-password-title">
+            <label htmlFor="auth-password">密码</label>
+            {!register && localSmsEnabled && (
               <button
                 type="button"
                 className="link"
                 onClick={() => {
                   setError('');
                   setVisible(false);
-                  setRegister(!register);
+                  setRecovering(true);
                 }}
               >
-                {register ? '直接登录' : '注册账号'}
+                忘记密码？
               </button>
-            </div>
-          </fieldset>
-        </form>
-      </div>
-    </main>
+            )}
+          </div>
+          <span className="auth-input">
+            <LockKeyhole />
+            <input
+              key={String(register)}
+              id="auth-password"
+              type={visible ? 'text' : 'password'}
+              name="password"
+              autoComplete={register ? 'new-password' : 'current-password'}
+              required
+              maxLength={128}
+              minLength={register ? passwordMinLength : 1}
+              placeholder={register ? `请设置 ${passwordMinLength} 至 128 位密码` : '请输入密码'}
+            />
+            <button
+              type="button"
+              aria-pressed={visible}
+              aria-label={visible ? '隐藏密码' : '显示密码'}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff /> : <Eye />}
+            </button>
+          </span>
+        </div>
+        {register && (
+          <label>
+            确认密码
+            <span className="auth-input">
+              <LockKeyhole />
+              <input
+                type="password"
+                name="confirm"
+                required
+                maxLength={128}
+                autoComplete="new-password"
+                placeholder="再次输入密码"
+              />
+            </span>
+          </label>
+        )}
+        {resetSuccess && (
+          <div className="auth-success" role="status">
+            密码已重置，请使用新密码登录。
+          </div>
+        )}
+        {!resetSuccess && (error || notice) && (
+          <div className="auth-error" role="alert">
+            {error || notice}
+          </div>
+        )}
+        <button type="submit" className="primary">
+          {busy ? '请稍候…' : actionLabel}
+          <ArrowRight />
+        </button>
+        <div className="auth-switch">
+          {register ? '已有账号？' : '还没有账号？'}
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setError('');
+              setResetSuccess(false);
+              setVisible(false);
+              setRegister(!register);
+            }}
+          >
+            {register ? '直接登录' : '注册账号'}
+          </button>
+        </div>
+      </fieldset>
+    </form>
   );
 }
 
@@ -267,6 +296,7 @@ export function AccountGate({ editor }) {
   const [session, setSession] = useState(/** @type {Session | null | undefined} */ (undefined));
   // 退出登录后仍需展示当前环境的注册要求，不能依赖已清空的用户会话。
   const [passwordMinLength, setPasswordMinLength] = useState(10);
+  const [localSmsEnabled, setLocalSmsEnabled] = useState(false);
   const [notice, setNotice] = useState('');
   const endSession = useCallback((reason = '') => {
     setSession(null);
@@ -278,6 +308,7 @@ export function AccountGate({ editor }) {
       .then((data) => {
         if (active) {
           setPasswordMinLength(data.passwordMinLength ?? 10);
+          setLocalSmsEnabled(data.localSmsEnabled === true);
           setSession(data.user ? data : null);
         }
       })
@@ -302,7 +333,23 @@ export function AccountGate({ editor }) {
     return <div className="empty">正在检查登录状态…</div>;
   }
   if (!session) {
-    return <Login notice={notice} onSession={setSession} passwordMinLength={passwordMinLength} />;
+    return (
+      <main className="auth">
+        <div className="logo auth-logo">
+          <img src="/logo.svg" alt="" />
+          简页
+        </div>
+        <Cover />
+        <div className="auth-panel">
+          <Login
+            notice={notice}
+            onSession={setSession}
+            passwordMinLength={passwordMinLength}
+            localSmsEnabled={localSmsEnabled}
+          />
+        </div>
+      </main>
+    );
   }
   return (
     <SignedIn key={session.user.id} session={session} editor={editor} endSession={endSession} />

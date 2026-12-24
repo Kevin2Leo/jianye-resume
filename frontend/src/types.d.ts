@@ -43,6 +43,7 @@ export interface Session {
   csrfToken: string;
   legacyCount: number;
   passwordMinLength: number;
+  localSmsEnabled: boolean;
 }
 
 /** 待保存的正文与服务器版本号分开存储，避免导入备份时复用旧版本。 */

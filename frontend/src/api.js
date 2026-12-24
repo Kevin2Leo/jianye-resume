@@ -53,6 +53,33 @@ async function request(path, { method = 'GET', body, session, signal } = {}) {
  */
 export const getSession = (signal) => request('/auth/session', { signal });
 
+/** 找回密码只使用匿名会话，避免其他标签页登录后仍提交重置请求。 */
+async function submitRecovery(path, body) {
+  const session = await getSession();
+  if (session.user || !session.localSmsEnabled) {
+    throw Object.assign(new Error('找回密码暂不可用'), { status: 403 });
+  }
+  return request(path, { method: 'POST', session, body });
+}
+
+/**
+ * 请求发送本地模拟短信，接口不返回验证码和注册状态。
+ * @param {string} phone 登录手机号。
+ * @returns {Promise<void>} 请求已受理。
+ */
+export const requestResetCode = (phone) => submitRecovery('/auth/password-reset/code', { phone });
+
+/**
+ * 提交验证码和两次输入的新密码。重置成功后仍须登录。
+ * @param {object} values 找回密码表单。
+ * @param {string} values.phone 登录手机号。
+ * @param {string} values.code 六位短信验证码。
+ * @param {string} values.newPassword 新密码。
+ * @param {string} values.confirmPassword 再次输入的新密码。
+ * @returns {Promise<void>} 密码更新完成。
+ */
+export const resetPassword = (values) => submitRecovery('/auth/password-reset', values);
+
 /**
  * 注册和登录共用匿名会话令牌，登录成功后重新读取新会话。
  * @param {string} phone 已去除首尾空格的手机号。
