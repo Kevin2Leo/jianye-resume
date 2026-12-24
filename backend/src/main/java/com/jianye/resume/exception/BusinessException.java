@@ -29,6 +29,12 @@ public final class BusinessException extends RuntimeException {
         INCORRECT_PASSWORD,
         /** 校验原密码后，其他请求已更新密码。 */
         PASSWORD_CHANGED,
+        /** 验证码错误、过期或已经使用。 */
+        INVALID_RESET_CODE,
+        /** 短信请求过于频繁。 */
+        SMS_RATE_LIMITED,
+        /** 短信服务尚未配置或暂时不可用。 */
+        SMS_UNAVAILABLE,
         /** 简历不存在或当前账号无权访问。 */
         RESUME_NOT_FOUND,
         /** 读写简历时版本已变化。 */

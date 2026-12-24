@@ -77,7 +77,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/session").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register").anonymous()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register",
+                                "/api/auth/password-reset/code", "/api/auth/password-reset").anonymous()
                         .requestMatchers("/api/resumes", "/api/resumes/**", "/api/auth/legacy",
                                 "/api/account/profile", "/api/account/password").hasRole("USER")
                         .anyRequest().denyAll())

@@ -6,6 +6,7 @@ import com.jianye.resume.dto.RegisterDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountService;
 import com.jianye.resume.service.LegacyImportService;
+import com.jianye.resume.service.PasswordResetService;
 import com.jianye.resume.vo.LegacyImportVO;
 import com.jianye.resume.vo.SessionVO;
 import com.jianye.resume.vo.UserVO;
@@ -40,15 +41,21 @@ public class AuthController {
     /** 旧版简历迁移服务。 */
     private final LegacyImportService legacyImportService;
 
+    /** 登录页找回入口与重置接口共用开关。 */
+    private final PasswordResetService passwordResetService;
+
     /**
      * 初始化账号和匿名工作区的接口入口。
      *
      * @param accountService 账号服务
      * @param legacyImportService 旧版简历迁移服务
+     * @param passwordResetService 找回密码服务
      */
-    public AuthController(AccountService accountService, LegacyImportService legacyImportService) {
+    public AuthController(AccountService accountService, LegacyImportService legacyImportService,
+                          PasswordResetService passwordResetService) {
         this.accountService = accountService;
         this.legacyImportService = legacyImportService;
+        this.passwordResetService = passwordResetService;
     }
 
     /**
@@ -63,12 +70,13 @@ public class AuthController {
     public SessionVO getSession(@AuthenticationPrincipal LoginUser user, CsrfToken csrfToken,
                                 @CookieValue(name = WORKSPACE_COOKIE, required = false) UUID workspaceId) {
         int passwordMinLength = accountService.getPasswordMinLength();
+        boolean localSmsEnabled = passwordResetService.isLocalSmsEnabled();
         if (user == null) {
-            return new SessionVO(null, csrfToken.getToken(), 0, passwordMinLength);
+            return new SessionVO(null, csrfToken.getToken(), 0, passwordMinLength, localSmsEnabled);
         }
         int count = workspaceId == null ? 0 : legacyImportService.countUnclaimed(workspaceId);
         return new SessionVO(new UserVO(user.getId(), user.getUsername()), csrfToken.getToken(),
-                count, passwordMinLength);
+                count, passwordMinLength, localSmsEnabled);
     }
 
     /**
