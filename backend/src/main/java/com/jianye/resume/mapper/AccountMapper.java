@@ -59,26 +59,30 @@ public interface AccountMapper extends BaseMapper<AccountDO> {
     }
 
     /**
-     * 读取指定账号的联系邮箱，避免将密码摘要带入个人信息接口。
+     * 只查询允许展示的个人资料，避免读取密码摘要。
      *
      * @param accountId 当前账号标识
-     * @return 仅含联系邮箱的账号对象
+     * @return 账号资料，账号不存在时为空
      */
-    default AccountDO getContact(String accountId) {
+    default AccountDO getProfile(String accountId) {
         return selectOne(Wrappers.<AccountDO>lambdaQuery()
-                .select(AccountDO::getId, AccountDO::getEmail)
+                .select(AccountDO::getId, AccountDO::getEmail, AccountDO::getNickname, AccountDO::getAvatar)
                 .eq(AccountDO::getId, accountId));
     }
 
     /**
-     * 明确指定更新列，允许将邮箱置空。
+     * 一次更新当前账号的个人资料。昵称和头像未传时不覆盖，显式清空时写入 NULL。
      *
      * @param accountId 当前账号标识
      * @param email 联系邮箱
+     * @param nickname 昵称，空字符串表示移除
+     * @param avatar 头像，空数组表示移除
      */
-    default void updateContactEmail(String accountId, String email) {
+    default void updateProfile(String accountId, String email, String nickname, byte[] avatar) {
         update(Wrappers.<AccountDO>lambdaUpdate()
                 .set(AccountDO::getEmail, email)
+                .set(nickname != null, AccountDO::getNickname, "".equals(nickname) ? null : nickname)
+                .set(avatar != null, AccountDO::getAvatar, avatar != null && avatar.length == 0 ? null : avatar)
                 .eq(AccountDO::getId, accountId));
     }
 

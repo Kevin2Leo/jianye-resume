@@ -2,6 +2,7 @@ package com.jianye.resume.service;
 
 import java.util.UUID;
 
+import com.jianye.resume.dto.AccountProfileDTO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.security.LoginUser;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -85,20 +86,20 @@ public interface AccountService extends UserDetailsService {
     LoginUser loadUserByUsername(String phone);
 
     /**
-     * 查询当前账号的联系邮箱。
+     * 查询当前账号的资料。
      *
      * @param accountId 认证主体中的账号标识
-     * @return 联系邮箱，未设置时返回空字符串
+     * @return 联系邮箱、昵称和头像
      */
-    String getContactEmail(UUID accountId);
+    AccountProfileDTO getProfile(UUID accountId);
 
     /**
-     * 单独更新联系邮箱，不修改登录凭据和已有简历。
+     * 更新个人资料，不修改登录凭据和已有简历。
      *
      * @param accountId 认证主体中的账号标识
-     * @param email 联系邮箱，空字符串表示清空
+     * @param profile 当前账号的可编辑资料
      */
-    void updateContactEmail(UUID accountId, String email);
+    void updateProfile(UUID accountId, AccountProfileDTO profile);
 
     /**
      * 校验原密码后更新当前账号的密码。

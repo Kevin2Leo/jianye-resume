@@ -28,7 +28,7 @@ public class BusinessExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException exception) {
         HttpStatus status = switch (exception.getReason()) {
-            case INVALID_NEW_PASSWORD, SAME_PHONE -> HttpStatus.BAD_REQUEST;
+            case INVALID_NEW_PASSWORD, INVALID_AVATAR, SAME_PHONE -> HttpStatus.BAD_REQUEST;
             case STALE_ACCOUNT -> HttpStatus.UNAUTHORIZED;
             case INCORRECT_PASSWORD, INVALID_SMS_CODE -> HttpStatus.UNPROCESSABLE_CONTENT;
             case SMS_RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;

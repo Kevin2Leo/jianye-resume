@@ -1,11 +1,12 @@
 package com.jianye.resume.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
 /**
- * 账号表的认证字段。密码摘要仅用于登录校验，不参与接口响应或日志输出。
+ * 账号认证与个人资料。密码摘要仅用于登录校验，不参与接口响应或日志输出。
  *
  * @author Kevin2Leo
  * @since 2026-12-22
@@ -22,6 +23,13 @@ public class AccountDO {
 
     /** 选填的联系邮箱，允许不同账号使用相同地址。 */
     private String email;
+
+    /** 仅用于账号菜单展示，允许重名。 */
+    private String nickname;
+
+    /** 仅查询个人资料时读取 JPEG 缩略图，避免认证流程加载图片。 */
+    @TableField(select = false)
+    private byte[] avatar;
 
     /** 包含随机盐的密码摘要。 */
     private String passwordHash;
@@ -82,6 +90,42 @@ public class AccountDO {
      */
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    /**
+     * 获取账号的展示名称。
+     *
+     * @return 账号昵称，未设置时为空
+     */
+    public String getNickname() {
+        return nickname;
+    }
+
+    /**
+     * 设置账号的展示名称。
+     *
+     * @param nickname 账号昵称
+     */
+    public void setNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
+    /**
+     * 读取个人资料中的头像。
+     *
+     * @return 当前账号的头像缩略图
+     */
+    public byte[] getAvatar() {
+        return avatar;
+    }
+
+    /**
+     * 保存个人资料中的头像。
+     *
+     * @param avatar 校验后的头像缩略图
+     */
+    public void setAvatar(byte[] avatar) {
+        this.avatar = avatar;
     }
 
     /**

@@ -79,27 +79,27 @@ public class AccountController {
     }
 
     /**
-     * 个人信息按需查询，不在登录响应中携带邮箱。
+     * 个人资料按需查询，登录会话中不携带邮箱、昵称和头像。
      *
      * @param user 当前登录账号
      * @return 允许编辑的个人信息
      */
     @GetMapping("/profile")
     public AccountProfileDTO getProfile(@AuthenticationPrincipal LoginUser user) {
-        return new AccountProfileDTO(accountService.getContactEmail(user.getId()));
+        return accountService.getProfile(user.getId());
     }
 
     /**
      * 更新当前账号的个人信息。
      *
      * @param user 当前登录账号
-     * @param profile 已校验的联系邮箱
+     * @param profile 当前账号的可编辑资料
      */
     @PutMapping("/profile")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateProfile(@AuthenticationPrincipal LoginUser user,
                               @RequestBody @Valid AccountProfileDTO profile) {
-        accountService.updateContactEmail(user.getId(), profile.email());
+        accountService.updateProfile(user.getId(), profile);
     }
 
     /**

@@ -29,6 +29,8 @@ public final class BusinessException extends RuntimeException {
         STALE_ACCOUNT,
         /** 新密码不符合要求或两次输入不一致。 */
         INVALID_NEW_PASSWORD,
+        /** 头像格式、尺寸或内容不符合要求。 */
+        INVALID_AVATAR,
         /** 原密码与当前账号不匹配。 */
         INCORRECT_PASSWORD,
         /** 校验原密码后，其他请求已更新密码。 */

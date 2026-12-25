@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.jianye.resume.cache.LocalSmsInbox;
+import com.jianye.resume.dto.AccountProfileDTO;
 import com.jianye.resume.entity.AccountDO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.mapper.AccountMapper;
@@ -17,7 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 /**
- * 账号服务。仅通过手机号认证，联系邮箱独立维护。
+ * 账号服务。仅通过手机号认证，个人资料独立维护。
  *
  * @author Kevin2Leo
  * @since 2026-12-22
@@ -147,15 +148,21 @@ public class AccountServiceImpl implements AccountService {
 
     /** {@inheritDoc} */
     @Override
-    public String getContactEmail(UUID accountId) {
-        AccountDO account = accountMapper.getContact(accountId.toString());
-        return Objects.requireNonNullElse(account.getEmail(), "");
+    public AccountProfileDTO getProfile(UUID accountId) {
+        AccountDO account = accountMapper.getProfile(accountId.toString());
+        if (account == null) {
+            throw new BusinessException(BusinessException.Reason.STALE_ACCOUNT);
+        }
+        return new AccountProfileDTO(Objects.requireNonNullElse(account.getEmail(), ""),
+                account.getNickname(), AvatarCodec.toDataUrl(account.getAvatar()));
     }
 
     /** {@inheritDoc} */
     @Override
-    public void updateContactEmail(UUID accountId, String email) {
-        accountMapper.updateContactEmail(accountId.toString(), email.isEmpty() ? null : email);
+    public void updateProfile(UUID accountId, AccountProfileDTO profile) {
+        byte[] avatar = AvatarCodec.decode(profile.avatar());
+        String email = profile.email();
+        accountMapper.updateProfile(accountId.toString(), email.isEmpty() ? null : email, profile.nickname(), avatar);
     }
 
     /** {@inheritDoc} */
