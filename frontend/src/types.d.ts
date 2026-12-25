@@ -45,6 +45,13 @@ export interface AccountProfile {
   avatar: string;
 }
 
+/** 登录时间为 Unix 毫秒时间戳，设备名称由服务端归纳。 */
+export interface LoginRecord {
+  loginTime: number;
+  ip: string;
+  device: string;
+}
+
 export interface Session {
   user: { id: string; phone: string } | null;
   csrfToken: string;

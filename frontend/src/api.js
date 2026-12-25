@@ -1,4 +1,4 @@
-/** @import { AccountProfile, Session } from './types' */
+/** @import { AccountProfile, LoginRecord, Session } from './types' */
 
 const requestTimeoutMs = 10000;
 
@@ -154,6 +154,15 @@ export async function getProfile(session, signal) {
   const { email, nickname, avatar } = await request('/account/profile', { session, signal });
   return { email, nickname: nickname ?? '', avatar: avatar ?? '' };
 }
+
+/**
+ * 按需读取当前会话的登录记录，不在浏览器存储中保留来源地址。
+ * @param {Session} session 已登录的本人会话。
+ * @param {AbortSignal} [signal] 离开登录记录时取消请求。
+ * @returns {Promise<LoginRecord[]>} 最近的成功登录，最新一次排在最前面。
+ */
+export const getLoginRecords = (session, signal) =>
+  request('/account/login-records', { session, signal });
 
 /**
  * 未修改的头像无需重复上传。传入空字符串表示主动移除，账号归属由服务端确定。

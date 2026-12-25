@@ -1,11 +1,12 @@
 import React, { useId, useRef, useState } from 'react';
-import { Camera, Eye, EyeOff, LockKeyhole, Phone, UserRound } from 'lucide-react';
+import { Camera, Eye, EyeOff, History, LockKeyhole, Phone, UserRound } from 'lucide-react';
 import { AccountAvatar } from './AccountAvatar.jsx';
 import { ChangePhoneForm } from './ChangePhoneForm.jsx';
 import { CancelAccountForm } from './CancelAccountForm.jsx';
 import { changePassword, updateProfile } from './api.js';
 import { Dialog } from './Dialog.jsx';
 import { IconButton } from './IconButton.jsx';
+import { LoginRecords } from './LoginRecords.jsx';
 import { readAvatar } from './import.js';
 
 /** @import { AccountProfile, Session, EndSession, Notify, LibraryStore } from './types' */
@@ -214,13 +215,23 @@ export function ProfileDialog({
             更换手机号
           </button>
         )}
+        <button
+          type="button"
+          aria-pressed={page === 'history'}
+          disabled={busy}
+          onClick={() => switchPage('history')}
+        >
+          <History size={16} aria-hidden="true" />
+          登录记录
+        </button>
       </div>
       {message && (
         <div role="status" className="profile-success">
           {message}
         </div>
       )}
-      {page === 'phone' ? (
+      {page === 'history' && <LoginRecords session={session} endSession={endSession} />}
+      {page === 'phone' && (
         <ChangePhoneForm
           session={session}
           store={store}
@@ -229,7 +240,8 @@ export function ProfileDialog({
           busy={busy}
           setBusy={setBusy}
         />
-      ) : (
+      )}
+      {(page === 'profile' || editingPassword) && (
         <form key={page} className="account-profile" onSubmit={save}>
           <fieldset disabled={busy} onInput={() => setError('')}>
             {editingPassword ? (

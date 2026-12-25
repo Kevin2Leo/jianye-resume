@@ -371,7 +371,7 @@
 .account-list button:hover {
   background: var(--soft);
 }
-/* 个人资料、改密和换号共用对话框，按当前环境可用的选项均分宽度。 */
+/* 个人信息各页共用对话框，按当前环境可用的选项均分宽度。 */
 .profile-options {
   display: grid;
   grid-auto-flow: column;
@@ -382,6 +382,8 @@
   border-radius: 10px;
 }
 .profile-options button {
+  gap: 4px;
+  white-space: nowrap;
   border-radius: 7px;
   color: #566762;
   height: 36px;
@@ -392,6 +394,73 @@
   color: var(--green);
   box-shadow: 0 1px 4px #18332e17;
   font-weight: 600;
+}
+/* 登录记录显示完整地址，长 IPv6 地址在设备名下方折行。 */
+.login-records {
+  margin-top: 18px;
+  color: #586b68;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.login-records-heading,
+.login-records-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.login-records-heading button {
+  flex: none;
+  min-height: 30px;
+}
+.login-records ol {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.login-records li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+.login-device-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--green);
+}
+.login-device strong {
+  display: block;
+  color: #1d3833;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+.login-device span {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.login-records time {
+  align-self: start;
+  line-height: 1.6;
+}
+.login-records-pages {
+  justify-content: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.login-records p {
+  padding: 30px 0;
+  text-align: center;
+}
+.login-records [role='alert'] {
+  color: #ac3333;
 }
 .account-profile fieldset {
   border: none;
@@ -587,6 +656,21 @@
   .profile-options svg {
     display: none;
   }
+  .login-records li {
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 3px 10px;
+    padding-block: 12px;
+  }
+  .login-device-icon {
+    grid-row: 1 / 3;
+    align-self: start;
+  }
+  .login-records time {
+    grid-column: 2;
+  }
+  .login-device strong {
+    margin-bottom: 3px;
+  }
   .change-code {
     grid-template-columns: minmax(0, 1fr) 94px;
     gap: 6px;
@@ -636,6 +720,13 @@
   }
 }
 @media (max-width: 380px) {
+  .profile-options:has(button:nth-child(4)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .login-records-heading {
+    font-size: 12px;
+  }
   .profile-avatar {
     gap: 10px;
   }
