@@ -9,6 +9,8 @@ import {
   updateProfile,
   changePassword,
   changePhone,
+  cancelAccount,
+  requestCancellationCode,
   requestPhoneChangeCode,
   requestLoginCode,
   requestRegistrationCode,
@@ -163,7 +165,28 @@ const rebound = await signIn(newPhone, password);
 assert.equal(rebound.user.id, a.user.id);
 assert.equal((await getProfile(rebound)).email, 'contact@example.org');
 assert.deepEqual((await resumeApi(rebound).read(original.id)).document, saved.document);
-await signOut(rebound);
+// 仅显式启用时注销本轮刚注册并核对过标识的测试账号。
+if (process.argv.includes('--test-cancellation')) {
+  await requestCancellationCode(rebound);
+  const code = readSmsCode('cancel', newPhone);
+  await assert.rejects(requestCancellationCode(rebound), { status: 429 });
+  await assert.rejects(cancelAccount(rebound, { code, confirmed: false }), { status: 400 });
+  await assert.rejects(cancelAccount(rebound, { code: wrong(code), confirmed: true }), {
+    status: 422,
+  });
+  assert.equal((await getSession()).user.id, a.user.id);
+  await cancelAccount(rebound, { code, confirmed: true });
+  assert.equal((await getSession()).user, null);
+  await assert.rejects(signIn(newPhone, password), { status: 401 });
+  const other = await signIn(secondPhone, password);
+  assert.equal(other.user.id, b.user.id);
+  await signOut(other);
+  process.stdout.write(
+    '注销联调通过，已验证发送冷却、主动确认、验证码校验、旧凭据失效和其他账号登录。\n',
+  );
+} else {
+  await signOut(rebound);
+}
 process.stdout.write(
   '联调通过，已覆盖注册、密码登录、验证码登录与防重用、联系邮箱、改密、双码换号、简历读写、回收站和账号隔离。\n',
 );

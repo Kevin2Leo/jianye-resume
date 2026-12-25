@@ -13,6 +13,9 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import com.jianye.resume.cache.LocalSmsInbox;
+import com.jianye.resume.dto.CancelAccountDTO;
+import com.jianye.resume.security.LoginUser;
+import com.jianye.resume.service.AccountCancellationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -28,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -65,6 +70,9 @@ class ResumeApiTest {
     /** HTTP 测试只模拟外部 Redis 收件箱，不写入开发者的本机实例。 */
     @MockitoBean
     private LocalSmsInbox inbox;
+
+    @Autowired
+    private AccountCancellationService cancellationService;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
@@ -164,6 +172,16 @@ class ResumeApiTest {
             return send("/account/phone", """
                     {"newPhone":"%s","oldCode":"%s","newCode":"%s"}
                     """.formatted(next, oldCode, newCode)).statusCode();
+        }
+
+        HttpResponse<String> requestCancellationCode() throws Exception {
+            return send("/account/cancel/code", "");
+        }
+
+        int cancelAccount(String code, boolean confirmed) throws Exception {
+            return send("/account/cancel", """
+                    {"code":"%s","confirmed":%s}
+                    """.formatted(code, confirmed)).statusCode();
         }
 
         int changePassword(String current, String next, String confirm) throws Exception {
@@ -498,6 +516,134 @@ class ResumeApiTest {
             assertTrue(recovery.session().contains(owner.expected));
             recovery.expected = owner.expected;
             assertEquals(200, recovery.send(resume, null).statusCode());
+        }
+    }
+
+    @Test
+    @DisplayName("注销仅开放给登录本人，要求验证码、明确确认和防跨站请求令牌")
+    void cancellationRequiresOwnerConfirmationAndCsrf() throws Exception {
+        try (var owner = new Browser()) {
+            owner.session();
+            assertEquals(401, owner.requestCancellationCode().statusCode());
+            assertEquals(401, owner.cancelAccount("012345", true));
+            owner.signUp(phone);
+            String csrf = owner.csrf;
+            owner.csrf = null;
+            assertEquals(403, owner.requestCancellationCode().statusCode());
+            assertEquals(403, owner.cancelAccount("012345", true));
+            owner.csrf = csrf;
+            String ownerId = owner.expected;
+            owner.expected = UUID.randomUUID().toString();
+            assertEquals(403, owner.requestCancellationCode().statusCode());
+            assertEquals(403, owner.cancelAccount("012345", true));
+            owner.expected = ownerId;
+            assertEquals(400, owner.cancelAccount("012345", false));
+            assertEquals(400, owner.send("/account/cancel", "{\"code\":\"012345\"}").statusCode());
+            assertEquals(400, owner.send("/account/cancel", "{\"confirmed\":true}").statusCode());
+            assertEquals(400, owner.cancelAccount("01234", true));
+            assertEquals(400, owner.cancelAccount("12345a", true));
+            assertEquals(422, owner.cancelAccount("012345", true));
+            when(inbox.isEnabled()).thenReturn(false);
+            assertEquals(503, owner.requestCancellationCode().statusCode());
+            assertEquals(503, owner.cancelAccount("012345", true));
+            assertTrue(owner.session().contains(ownerId));
+        }
+    }
+
+    @Test
+    @DisplayName("注销验证码绑定当前账号、会话和密码，改密后不能复用")
+    void cancellationCodeIsBoundToSessionAndCredentials() throws Exception {
+        String code = "001234";
+        try (var owner = new Browser(); var device = new Browser()) {
+            owner.signUp(phone);
+            device.session();
+            assertEquals(204, device.login(phone, TEST_PASSWORD));
+            device.session();
+            device.expected = owner.expected;
+            var response = owner.requestCancellationCode();
+            assertEquals(204, response.statusCode());
+            assertTrue(response.body().isEmpty());
+            var version = ArgumentCaptor.forClass(String.class);
+            verify(inbox).sendCancellation(eq(phone), anyString(), version.capture());
+            assertFalse(version.getValue().isBlank());
+            when(inbox.consumeCancellation(phone, version.getValue(), code)).thenReturn(true);
+            assertEquals(422, device.cancelAccount(code, true));
+            assertEquals(204, owner.changePassword(TEST_PASSWORD, "654321", "654321"));
+            assertEquals(422, owner.cancelAccount(code, true));
+            assertTrue(owner.session().contains(phone));
+        }
+    }
+
+    @Test
+    @DisplayName("注销清除本人所有简历及历史副本，保留他人和未领取的数据，重新注册不继承旧账号")
+    void cancellationDeletesOnlyOwnedDataAndEndsSessions() throws Exception {
+        String workspace = UUID.randomUUID().toString();
+        String untouched = UUID.randomUUID().toString();
+        String legacy = UUID.randomUUID().toString();
+        String otherId = UUID.randomUUID().toString();
+        String code = "001234";
+        insertLegacyResume(workspace, legacy);
+        insertLegacyResume(untouched, UUID.randomUUID().toString());
+        try (var owner = new Browser(); var device = new Browser(); var other = new Browser();
+             var fresh = new Browser()) {
+            owner.legacyCookie(workspace);
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            assertEquals(200, owner.send("/auth/legacy", "").statusCode());
+            assertEquals(200, owner.send("/resumes/" + id, change(0, true)).statusCode());
+            assertEquals(200, other.send("/resumes/" + otherId, change(0, false).replace(id, otherId)).statusCode());
+            device.session();
+            assertEquals(204, device.login(phone, TEST_PASSWORD));
+            device.session();
+            device.expected = owner.expected;
+            assertEquals(204, owner.requestCancellationCode().statusCode());
+            var version = ArgumentCaptor.forClass(String.class);
+            verify(inbox).sendCancellation(eq(phone), anyString(), version.capture());
+            when(inbox.consumeCancellation(phone, version.getValue(), code)).thenReturn(true, false);
+            assertEquals(422, owner.cancelAccount("999999", true));
+            assertEquals(200, owner.send("/resumes/" + legacy, null).statusCode());
+            assertEquals(204, owner.cancelAccount(code, true));
+            assertEquals(401, owner.send("/resumes", null).statusCode());
+            assertEquals(401, device.send("/resumes", null).statusCode());
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM accounts WHERE id = ?")
+                    .param(owner.expected).query(Integer.class).single());
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM resumes WHERE owner_id = ?")
+                    .param(owner.expected).query(Integer.class).single());
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM legacy_resumes WHERE workspace_id = ?")
+                    .param(workspace).query(Integer.class).single());
+            assertEquals(1, jdbc.sql("SELECT COUNT(*) FROM legacy_resumes WHERE workspace_id = ?")
+                    .param(untouched).query(Integer.class).single());
+            assertEquals(200, other.send("/resumes/" + otherId, null).statusCode());
+            fresh.session();
+            assertEquals(401, fresh.login(phone, TEST_PASSWORD));
+            fresh.signUp(phone);
+            assertNotEquals(owner.expected, fresh.expected);
+            assertEquals("[]", fresh.send("/resumes", null).body());
+            assertEquals(422, fresh.cancelAccount(code, true));
+        }
+    }
+
+    @Test
+    @DisplayName("删除账号失败时，当前简历和已领取的历史副本一并回滚")
+    void failedCancellationRollsBackAllResumes() throws Exception {
+        String workspace = UUID.randomUUID().toString();
+        insertLegacyResume(workspace, id);
+        try (var owner = new Browser()) {
+            owner.legacyCookie(workspace);
+            owner.signUp(phone);
+            assertEquals(200, owner.send("/auth/legacy", "").statusCode());
+            // 仅在 H2 内存库中增加外键，模拟账号仍被其他业务记录引用。
+            jdbc.sql("CREATE TABLE cancellation_blocker (owner_id CHAR(36) REFERENCES accounts(id))").update();
+            jdbc.sql("INSERT INTO cancellation_blocker (owner_id) VALUES (?)").param(owner.expected).update();
+            when(inbox.consumeCancellation(eq(phone), anyString(), eq("012345"))).thenReturn(true);
+            var user = new LoginUser(UUID.fromString(owner.expected), phone, "");
+            var request = new CancelAccountDTO("012345", true);
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> cancellationService.cancel(user, owner.sessionId(), request));
+            assertEquals(200, owner.send("/resumes/" + id, null).statusCode());
+            assertEquals(1, jdbc.sql("SELECT COUNT(*) FROM legacy_resumes WHERE claimed_by = ?")
+                    .param(owner.expected).query(Integer.class).single());
+            assertTrue(owner.session().contains(owner.expected));
         }
     }
 
