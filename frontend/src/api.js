@@ -189,6 +189,22 @@ export const changePhone = (session, values) =>
   request('/account/phone', { method: 'PUT', session, body: values });
 
 /**
+ * 为当前会话申请注销验证码，手机号由服务端读取。
+ * @param {Session} session 当前登录会话。
+ * @returns {Promise<void>} 模拟短信已受理。
+ */
+export const requestCancellationCode = (session) =>
+  request('/account/cancel/code', { method: 'POST', session });
+
+/**
+ * @param {Session} session 要注销的登录账号。
+ * @param {{code: string, confirmed: boolean}} values 注销验证码和不可恢复操作的确认结果。
+ * @returns {Promise<void>} 账号和该账号的简历已删除。
+ */
+export const cancelAccount = (session, values) =>
+  request('/account/cancel', { method: 'POST', session, body: values });
+
+/**
  * @param {Session} session 要退出的会话。
  * @returns {Promise<void>} 服务端注销会话后完成。
  */

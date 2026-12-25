@@ -115,7 +115,7 @@ export function ChangePhoneForm({ session, store, endSession, onDismiss, busy, s
         newCode: String(data.get('newCode') ?? ''),
       });
       authChannel?.postMessage('changed');
-      endSession('', newPhone);
+      endSession('', { phone: newPhone, message: '手机号已更换，请使用新手机号重新登录。' });
     } catch (failure) {
       handleFailure(failure);
     } finally {

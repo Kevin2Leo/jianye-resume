@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import { Eye, EyeOff, LockKeyhole, Phone, UserRound } from 'lucide-react';
 import { ChangePhoneForm } from './ChangePhoneForm.jsx';
+import { CancelAccountForm } from './CancelAccountForm.jsx';
 import { changePassword, updateProfile } from './api.js';
 import { Dialog } from './Dialog.jsx';
 import { IconButton } from './IconButton.jsx';
@@ -40,7 +41,7 @@ function PasswordField({ name, label, placeholder, minLength }) {
 }
 
 /**
- * 资料、改密和换号分别提交。切换时保留未保存的邮箱，清空密码和验证码。
+ * 资料、改密、换号与注销分别提交。切换时保留未保存的邮箱，清空密码和验证码。
  * @param {object} props 个人信息对话框参数。
  * @param {Session} props.session 当前登录会话。
  * @param {LibraryStore} props.store 换号前同步当前账号的简历草稿。
@@ -112,6 +113,21 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
       setBusy(false);
     }
   };
+
+  if (page === 'cancel') {
+    return (
+      <Dialog key="cancel" title="注销账号" onDismiss={onDismiss} busy={busy}>
+        <CancelAccountForm
+          session={session}
+          store={store}
+          endSession={endSession}
+          busy={busy}
+          setBusy={setBusy}
+          onBack={() => switchPage('profile')}
+        />
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog title="个人信息" onDismiss={onDismiss} busy={busy}>
@@ -208,6 +224,16 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
             </div>
           )}
           <div className="dialog-actions">
+            {session.localSmsEnabled && page === 'profile' && (
+              <button
+                type="button"
+                className="cancel-entry"
+                disabled={busy}
+                onClick={() => switchPage('cancel')}
+              >
+                注销账号
+              </button>
+            )}
             <button type="button" className="outline" disabled={busy} onClick={onDismiss}>
               取消
             </button>

@@ -4,6 +4,19 @@ import { uid } from './data.js';
 
 const saveDelayMs = 550;
 const retryDelayMs = 30000;
+const draftKey = (accountId) => `jianye.drafts.v3.${accountId}`;
+
+/**
+ * 服务端确认注销后仅清除对应账号在本标签页中的草稿。
+ * @param {string} accountId 已注销的账号标识。
+ */
+export function clearAccountDrafts(accountId) {
+  try {
+    sessionStorage.removeItem(draftKey(accountId));
+  } catch {
+    // 浏览器禁用存储时，仍需正常返回登录页。
+  }
+}
 
 /**
  * 恢复当前标签页的未同步草稿。旧版匿名快照及其他账号的数据都不参与恢复。
@@ -40,7 +53,7 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
   if (!accountId) {
     throw new Error('需要登录');
   }
-  const storageKey = `jianye.drafts.v3.${accountId}`;
+  const storageKey = draftKey(accountId);
 
   /** @type {LibraryState} */
   let state = { docs: [], revisions: {}, pending: [] };

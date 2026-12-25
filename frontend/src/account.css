@@ -440,7 +440,60 @@
   margin-top: 14px;
   color: #126451;
 }
+/* 将注销入口与日常保存操作分开，最终确认使用独立表单。 */
+.cancel-entry {
+  margin-right: auto;
+  color: #ac3333;
+  white-space: nowrap;
+}
+.cancel-entry:hover {
+  text-decoration: underline;
+}
+.cancel-warning {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 14px;
+  background: #fff4f2;
+  color: #9d2b24;
+  border-radius: 9px;
+  line-height: 1.5;
+}
+.cancel-warning svg {
+  margin-top: 2px;
+}
+.cancel-warning p {
+  margin-top: 4px;
+  color: #78413c;
+}
+.account-profile .cancel-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.cancel-check input[type='checkbox'] {
+  flex: none;
+  margin: 2px 0 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: #b63933;
+}
+.primary.cancel-submit {
+  background: #b63933;
+}
+.primary.cancel-submit:hover:not(:disabled) {
+  background: #992821;
+}
 @media (max-width: 480px) {
+  .account-profile .dialog-actions button {
+    padding-inline: 10px;
+  }
+  .account-profile .cancel-entry {
+    padding-left: 0;
+  }
   .profile-options button {
     font-size: 13px;
   }

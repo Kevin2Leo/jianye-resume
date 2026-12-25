@@ -1,4 +1,4 @@
-// 只广播会话已变更的信号，账号及简历数据由各标签页自行从服务端获取。
+// 注销时附带账号标识以清理各标签页的草稿，不广播手机号、验证码或简历内容。
 export const authChannel =
   typeof window !== 'undefined' && typeof BroadcastChannel === 'function'
     ? new BroadcastChannel('jianye:auth')

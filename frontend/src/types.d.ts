@@ -61,8 +61,12 @@ export type Notify = (message: string) => void;
 export type EditResume = (changes: Partial<Resume>) => void;
 export type SelectSection = (id: string | null) => void;
 export type ChooseResume = (resume: Resume, add?: boolean) => void;
-/** 换号成功时仅将新号码传给当前登录页面，不持久化。 */
-export type EndSession = (reason?: string, changedPhone?: string) => void;
+/** 操作成功后仅在当前登录页显示提示，换号时可预填新手机号。 */
+export interface SessionResult {
+  message: string;
+  phone?: string;
+}
+export type EndSession = (reason?: string, result?: SessionResult) => void;
 export interface WorkspaceProps {
   session: Session;
   store: LibraryStore;

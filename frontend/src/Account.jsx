@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react';
 import { getSession, resumeApi, signIn, signInByCode } from './api.js';
-import { createLibrary } from './resumes.js';
+import { clearAccountDrafts, createLibrary } from './resumes.js';
 import { authChannel } from './auth-channel.js';
 import { PhoneFields } from './PhoneFields.jsx';
 import { PasswordResetForm } from './PasswordResetForm.jsx';
 
-/** @import { Session, EndSession, WorkspaceProps } from './types' */
+/** @import { Session, EndSession, SessionResult, WorkspaceProps } from './types' */
 
 /** @typedef {React.ComponentType<WorkspaceProps>} Workspace */
 
@@ -58,21 +58,19 @@ function Cover() {
  * @param {object} props 登录和注册选项。
  * @param {(session: Session) => void} props.onSession 登录成功回调。
  * @param {string} props.notice 会话失效提示。
- * @param {string} props.changedPhone 换号成功后预填的新手机号。
+ * @param {SessionResult | undefined} props.result 换号或注销成功后的提示。
  * @param {number} props.passwordMinLength 后端要求的最短注册密码长度。
  * @param {boolean} props.localSmsEnabled 是否开放验证码登录、注册和找回密码。
  */
-function Login({ onSession, notice, changedPhone, passwordMinLength, localSmsEnabled }) {
+function Login({ onSession, notice, result, passwordMinLength, localSmsEnabled }) {
   const [mode, setMode] = useState(/** @type {'password' | 'sms' | 'register'} */ ('password'));
   const [recovering, setRecovering] = useState(false);
-  const [successMessage, setSuccessMessage] = useState(
-    changedPhone ? '手机号已更换，请使用新手机号重新登录。' : '',
-  );
+  const [successMessage, setSuccessMessage] = useState(result?.message ?? '');
   const [visible, setVisible] = useState(false);
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [phone, setPhone] = useState(changedPhone);
+  const [phone, setPhone] = useState(result?.phone ?? '');
   const register = mode === 'register';
   const sms = mode === 'sms';
   const actionLabel = register ? '注册并登录' : '登录';
@@ -311,12 +309,17 @@ export function AccountGate({ editor }) {
   const [passwordMinLength, setPasswordMinLength] = useState(10);
   const [localSmsEnabled, setLocalSmsEnabled] = useState(false);
   const [notice, setNotice] = useState('');
-  const [changedPhone, setChangedPhone] = useState('');
-  const endSession = useCallback((reason = '', number = '') => {
-    setSession(null);
-    setNotice(reason);
-    setChangedPhone(number);
-  }, []);
+  const [result, setResult] = useState(/** @type {SessionResult | undefined} */ (undefined));
+  const endSession = useCallback(
+    /** @type {EndSession} */ (
+      (reason = '', outcome) => {
+        setSession(null);
+        setNotice(reason);
+        setResult(outcome);
+      }
+    ),
+    [],
+  );
   useEffect(() => {
     let active = true;
     getSession()
@@ -334,8 +337,11 @@ export function AccountGate({ editor }) {
       });
 
     // 收到跨标签页广播后，丢弃之前发出的会话请求，防止旧响应恢复过期账号。
-    const changed = () => {
+    const changed = ({ data }) => {
       active = false;
+      if (data?.type === 'cancelled') {
+        clearAccountDrafts(data.accountId);
+      }
       endSession('其他标签页已切换登录状态，请刷新页面');
     };
     authChannel?.addEventListener('message', changed);
@@ -357,7 +363,7 @@ export function AccountGate({ editor }) {
         <Cover />
         <div className="auth-panel">
           <Login
-            changedPhone={changedPhone}
+            result={result}
             notice={notice}
             onSession={setSession}
             passwordMinLength={passwordMinLength}
