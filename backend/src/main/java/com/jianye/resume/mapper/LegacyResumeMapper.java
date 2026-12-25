@@ -11,6 +11,14 @@ import org.apache.ibatis.annotations.Param;
 public interface LegacyResumeMapper {
 
     /**
+     * 仅删除已被注销账号领取的历史副本，保留其他账号和未领取的简历。
+     *
+     * @param ownerId 已验证的账号标识
+     * @return 删除的历史副本数
+     */
+    int deleteClaimedBy(@Param("ownerId") String ownerId);
+
+    /**
      * 查询工作区内可领取的简历数。
      *
      * @param workspaceId 原浏览器工作区标识

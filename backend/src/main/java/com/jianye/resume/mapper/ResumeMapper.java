@@ -15,6 +15,14 @@ import org.apache.ibatis.annotations.Param;
 public interface ResumeMapper {
 
     /**
+     * 注销时按归属清除账号的全部简历，包括回收站。
+     *
+     * @param ownerId 已验证的账号标识
+     * @return 删除的简历数
+     */
+    int deleteByOwner(@Param("ownerId") String ownerId);
+
+    /**
      * 按保存时间倒序查询账号下的简历索引，包含回收站。
      *
      * @param ownerId 账号标识

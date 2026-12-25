@@ -43,6 +43,17 @@ public final class SmsCredentialVersion {
         return digest(of(account) + ":" + newPhone + ":" + sessionId);
     }
 
+    /**
+     * 注销验证码只能在原会话中使用，修改密码或换号后必须重新申请。
+     *
+     * @param account 当前登录账号
+     * @param sessionId 发起注销的会话标识
+     * @return 注销验证码的校验标识
+     */
+    public static String forCancellation(AccountDO account, String sessionId) {
+        return digest("cancel:" + of(account) + ":" + sessionId);
+    }
+
     private static String digest(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));

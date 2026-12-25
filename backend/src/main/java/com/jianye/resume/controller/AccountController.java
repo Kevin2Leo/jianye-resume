@@ -3,10 +3,12 @@ package com.jianye.resume.controller;
 import java.util.UUID;
 
 import com.jianye.resume.dto.AccountProfileDTO;
+import com.jianye.resume.dto.CancelAccountDTO;
 import com.jianye.resume.dto.ChangePasswordDTO;
 import com.jianye.resume.dto.ChangePhoneDTO;
 import com.jianye.resume.dto.PhoneChangeCodeDTO;
 import com.jianye.resume.security.LoginUser;
+import com.jianye.resume.service.AccountCancellationService;
 import com.jianye.resume.service.AccountService;
 import com.jianye.resume.service.PhoneChangeService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,6 +43,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccountController {
 
     private final AccountService accountService;
+    private final AccountCancellationService cancellationService;
     private final PhoneChangeService phoneChangeService;
     private final SessionRegistry sessions;
     private final SecurityContextLogoutHandler logoutHandler = new SecurityContextLogoutHandler();
@@ -50,11 +53,13 @@ public class AccountController {
      *
      * @param accountService 账号服务
      * @param phoneChangeService 登录手机号换绑服务
+     * @param cancellationService 账号注销服务
      * @param sessions 当前实例的登录会话注册表
      */
     public AccountController(AccountService accountService, PhoneChangeService phoneChangeService,
-                             SessionRegistry sessions) {
+                             AccountCancellationService cancellationService, SessionRegistry sessions) {
         this.accountService = accountService;
+        this.cancellationService = cancellationService;
         this.phoneChangeService = phoneChangeService;
         this.sessions = sessions;
     }
@@ -126,6 +131,42 @@ public class AccountController {
                             HttpServletRequest http, HttpServletResponse response,
                             @RequestBody @Valid ChangePhoneDTO request) {
         phoneChangeService.changePhone(user, http.getSession().getId(), request);
+        logoutAll(user, authentication, http, response);
+    }
+
+    /**
+     * 向当前绑定手机号投递注销验证码，响应中不包含验证码。
+     *
+     * @param user 当前登录账号
+     * @param http 提供当前会话与请求来源
+     */
+    @PostMapping("/cancel/code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestCancellationCode(@AuthenticationPrincipal LoginUser user, HttpServletRequest http) {
+        cancellationService.requestCode(user, http.getSession().getId(), http.getRemoteAddr());
+    }
+
+    /**
+     * 账号和关联数据删除成功后，结束当前会话并使所有其他设备的旧会话失效。
+     *
+     * @param user 当前登录账号
+     * @param authentication 当前认证信息
+     * @param http 当前请求
+     * @param response 退出会话的响应
+     * @param request 注销验证码和用户确认标记
+     */
+    @PostMapping("/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelAccount(@AuthenticationPrincipal LoginUser user, Authentication authentication,
+                              HttpServletRequest http, HttpServletResponse response,
+                              @RequestBody @Valid CancelAccountDTO request) {
+        cancellationService.cancel(user, http.getSession().getId(), request);
+        logoutAll(user, authentication, http, response);
+    }
+
+    /** 换号和注销均需在业务成功后结束所有已登录会话。 */
+    private void logoutAll(LoginUser user, Authentication authentication, HttpServletRequest http,
+                           HttpServletResponse response) {
         sessions.getAllSessions(user, false).forEach(SessionInformation::expireNow);
         logoutHandler.logout(http, response, authentication);
     }

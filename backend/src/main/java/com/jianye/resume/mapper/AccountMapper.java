@@ -14,6 +14,17 @@ import com.jianye.resume.entity.AccountDO;
 public interface AccountMapper extends BaseMapper<AccountDO> {
 
     /**
+     * 注销事务内锁定本人账号，避免与换号、修改密码以及关联简历的写入交错。
+     *
+     * @param accountId 当前登录账号标识
+     * @return 锁定的账号，账号已注销时为空
+     */
+    default AccountDO lockById(String accountId) {
+        return selectOne(Wrappers.<AccountDO>lambdaQuery()
+                .eq(AccountDO::getId, accountId).last("FOR UPDATE"));
+    }
+
+    /**
      * 检查手机号是否已被占用，注册流程无需读取现有账号的密码摘要。
      *
      * @param phone 注册手机号

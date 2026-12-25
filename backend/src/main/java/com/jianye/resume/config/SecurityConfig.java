@@ -109,6 +109,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/session").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/account/cancel/code",
+                                "/api/account/cancel").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/register/code",
                                 "/api/auth/login/code", "/api/auth/login/sms",
                                 "/api/auth/password-reset/code", "/api/auth/password-reset").anonymous()

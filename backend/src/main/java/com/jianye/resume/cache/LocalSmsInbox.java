@@ -25,6 +25,7 @@ public class LocalSmsInbox {
     private static final String REGISTER_PREFIX = "jianye:local:register:";
     private static final String LOGIN_PREFIX = "jianye:local:login:";
     private static final String RESET_PREFIX = "jianye:local:reset:";
+    private static final String CANCEL_PREFIX = "jianye:local:cancel:";
     private static final String OLD_PHONE_PREFIX = "jianye:local:change:old:";
     private static final String NEW_PHONE_PREFIX = "jianye:local:change:new:";
     private static final String REGISTER_VERSION = "register";
@@ -51,12 +52,12 @@ public class LocalSmsInbox {
             return 1
             """, Long.class);
 
-    /** 校验和删除在同一脚本中执行，并发请求中只有一个能成功核销。 */
+    /** 校验成功后同时清除本次验证码和指定的关联收件箱，保留各用途的限流记录。 */
     private static final DefaultRedisScript<Long> CONSUME = new DefaultRedisScript<>("""
             local version = redis.call('hget', KEYS[1], 'version')
             if not version or version ~= ARGV[1] then return 0 end
             if redis.call('hget', KEYS[1], 'code') == ARGV[2] then
-                redis.call('del', KEYS[1])
+                redis.call('del', unpack(KEYS))
                 return 1
             end
             if redis.call('hincrby', KEYS[1], 'attempts', 1) >= 5 then
@@ -81,7 +82,7 @@ public class LocalSmsInbox {
             local oldValid = matches(KEYS[1], ARGV[2])
             local newValid = matches(KEYS[2], ARGV[3])
             if not oldValid or not newValid then return 0 end
-            redis.call('del', KEYS[1], KEYS[2], KEYS[3], KEYS[4])
+            redis.call('del', unpack(KEYS))
             return 1
             """, Long.class);
 
@@ -223,8 +224,33 @@ public class LocalSmsInbox {
     public boolean consumePhoneChange(String oldPhone, String newPhone, String version,
                                       String oldCode, String newCode) {
         List<String> keys = List.of(OLD_PHONE_PREFIX + oldPhone, NEW_PHONE_PREFIX + newPhone,
-                LOGIN_PREFIX + oldPhone, RESET_PREFIX + oldPhone);
+                LOGIN_PREFIX + oldPhone, RESET_PREFIX + oldPhone, CANCEL_PREFIX + oldPhone);
         return execute(CONSUME_PHONE_CHANGE, keys, version, oldCode, newCode);
+    }
+
+    /**
+     * 仅向账号当前绑定的手机号投递注销专用验证码。
+     *
+     * @param phone 服务端读取的手机号
+     * @param clientIp 请求来源地址
+     * @param version 当前账号凭据和会话的校验标识
+     */
+    public void sendCancellation(String phone, String clientIp, String version) {
+        send(CANCEL_PREFIX, phone, clientIp, version);
+    }
+
+    /**
+     * 核销注销验证码，并使该号码此前的认证验证码失效，避免重新注册时沿用旧码。
+     *
+     * @param phone 当前绑定的手机号
+     * @param version 当前账号凭据和会话的校验标识
+     * @param code 注销专用验证码
+     * @return 是否核销成功
+     */
+    public boolean consumeCancellation(String phone, String version, String code) {
+        List<String> keys = List.of(CANCEL_PREFIX + phone, LOGIN_PREFIX + phone, RESET_PREFIX + phone,
+                OLD_PHONE_PREFIX + phone, REGISTER_PREFIX + phone, NEW_PHONE_PREFIX + phone);
+        return execute(CONSUME, keys, version, code);
     }
 
     private boolean execute(DefaultRedisScript<Long> script, List<String> keys, String... arguments) {

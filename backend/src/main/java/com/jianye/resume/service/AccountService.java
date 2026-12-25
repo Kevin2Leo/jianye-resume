@@ -25,7 +25,7 @@ public interface AccountService extends UserDetailsService {
     /**
      * 查询本机模拟短信是否可用。
      *
-     * @return 是否启用注册、登录、换号及找回密码的模拟短信
+     * @return 是否启用注册、登录、换号、找回密码及账号注销的模拟短信
      */
     boolean isLocalSmsEnabled();
 
