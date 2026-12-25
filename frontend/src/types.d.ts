@@ -38,6 +38,13 @@ export interface Resume {
   trash?: boolean;
 }
 
+/** 账号资料与简历基本信息分开维护，未设置的可选字段在前端统一为空字符串。 */
+export interface AccountProfile {
+  email: string;
+  nickname: string;
+  avatar: string;
+}
+
 export interface Session {
   user: { id: string; phone: string } | null;
   csrfToken: string;

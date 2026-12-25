@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderInput, LogOut, Phone, UserRound } from 'lucide-react';
+import { FolderInput, LogOut, UserRound } from 'lucide-react';
+import { AccountAvatar } from './AccountAvatar.jsx';
 import { claimLegacy, getProfile, signOut } from './api.js';
 import { authChannel } from './auth-channel.js';
 import { Dialog } from './Dialog.jsx';
 import { ProfileDialog } from './ProfileDialog.jsx';
 
-/** @import { WorkspaceProps, Notify } from './types' */
+/** @import { AccountProfile, WorkspaceProps, Notify } from './types' */
 
 /**
  * 迁入旧版简历必须主动确认，未同步的草稿在退出前单独提醒。
@@ -14,12 +15,28 @@ import { ProfileDialog } from './ProfileDialog.jsx';
 export function AccountMenu({ session, store, endSession, notify }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [profile, setProfile] = useState(/** @type {{email: string} | null} */ (null));
+  const [profile, setProfile] = useState(/** @type {AccountProfile | null} */ (null));
+  const [editing, setEditing] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const menuRef = useRef(null);
   const { user, legacyCount } = session;
   const maskedPhone = `${user.phone.slice(0, 3)}****${user.phone.slice(-4)}`;
   const isImport = confirmation === 'import';
+
+  // 顶栏预加载不阻塞简历编辑，迟到的响应不覆盖用户已修改的资料。
+  useEffect(() => {
+    const controller = new AbortController();
+    getProfile(session, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setProfile((current) => current ?? data);
+        }
+      })
+      .catch(() => {
+        // 网络不可用时保留默认头像，打开个人信息时重新读取并提示错误。
+      });
+    return () => controller.abort();
+  }, [session]);
 
   useEffect(() => {
     if (!open) {
@@ -47,6 +64,7 @@ export function AccountMenu({ session, store, endSession, notify }) {
     setBusy(true);
     try {
       setProfile(await getProfile(session));
+      setEditing(true);
       setOpen(false);
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
@@ -103,16 +121,19 @@ export function AccountMenu({ session, store, endSession, notify }) {
         className="account-avatar"
         aria-label="账号菜单"
         aria-expanded={open}
-        title={maskedPhone}
+        title={profile?.nickname || maskedPhone}
         onClick={() => setOpen(!open)}
       >
-        <UserRound size={18} aria-hidden="true" />
+        <AccountAvatar avatar={profile?.avatar} nickname={profile?.nickname} />
       </button>
       {open && (
         <div className="account-list">
-          <div>
-            <Phone size={16} />
-            <span>{maskedPhone}</span>
+          <div className="account-identity">
+            <AccountAvatar avatar={profile?.avatar} nickname={profile?.nickname} />
+            <div>
+              {profile?.nickname && <strong title={profile.nickname}>{profile.nickname}</strong>}
+              <span>{maskedPhone}</span>
+            </div>
           </div>
           <button type="button" disabled={busy} onClick={openProfile}>
             <UserRound size={16} />
@@ -130,13 +151,14 @@ export function AccountMenu({ session, store, endSession, notify }) {
           </button>
         </div>
       )}
-      {profile && (
+      {editing && profile && (
         <ProfileDialog
           session={session}
           store={store}
-          initialEmail={profile.email}
+          initialProfile={profile}
+          onSaved={setProfile}
           endSession={endSession}
-          onDismiss={() => setProfile(null)}
+          onDismiss={() => setEditing(false)}
           notify={notify}
         />
       )}

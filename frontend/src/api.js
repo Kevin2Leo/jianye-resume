@@ -1,4 +1,4 @@
-/** @import { Session } from './types' */
+/** @import { AccountProfile, Session } from './types' */
 
 const requestTimeoutMs = 10000;
 
@@ -147,18 +147,22 @@ export async function signIn(phone, password, registrationCode) {
 
 /**
  * @param {Session} session 当前会话。
- * @returns {Promise<{email: string}>} 个人信息中的联系邮箱，未填写时为空字符串。
+ * @param {AbortSignal} [signal] 离开当前工作区时中止加载。
+ * @returns {Promise<AccountProfile>} 账号资料，旧账号未设置头像或昵称时使用空字符串。
  */
-export const getProfile = (session) => request('/account/profile', { session });
+export async function getProfile(session, signal) {
+  const { email, nickname, avatar } = await request('/account/profile', { session, signal });
+  return { email, nickname: nickname ?? '', avatar: avatar ?? '' };
+}
 
 /**
- * 更新个人信息时只提交联系邮箱，账号归属由服务端确定。
+ * 未修改的头像无需重复上传。传入空字符串表示主动移除，账号归属由服务端确定。
  * @param {Session} session 当前会话。
- * @param {string} email 选填的联系邮箱。
+ * @param {{email: string, nickname?: string, avatar?: string}} values 个人资料变更。
  * @returns {Promise<void>} 保存成功后完成。
  */
-export const updateProfile = (session, email) =>
-  request('/account/profile', { method: 'PUT', session, body: { email } });
+export const updateProfile = (session, values) =>
+  request('/account/profile', { method: 'PUT', session, body: values });
 
 /**
  * 修改当前登录账号的密码，保留输入中的首尾空白。

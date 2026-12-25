@@ -84,7 +84,8 @@ const password = '123456';
 const a = await registerTestAccount(phone, password);
 assert.equal(a.user.phone, phone);
 assert.equal((await getProfile(a)).email, '');
-await updateProfile(a, 'contact@example.org');
+await updateProfile(a, { email: 'contact@example.org', nickname: '  简页测试  ' });
+assert.equal((await getProfile(a)).nickname, '简页测试');
 const first = await start(a);
 assert.equal(first.snapshot().docs.length, 0);
 const original = create(true);
@@ -164,6 +165,7 @@ await assert.rejects(signIn(phone, password), { status: 401 });
 const rebound = await signIn(newPhone, password);
 assert.equal(rebound.user.id, a.user.id);
 assert.equal((await getProfile(rebound)).email, 'contact@example.org');
+assert.equal((await getProfile(rebound)).nickname, '简页测试');
 assert.deepEqual((await resumeApi(rebound).read(original.id)).document, saved.document);
 // 仅显式启用时注销本轮刚注册并核对过标识的测试账号。
 if (process.argv.includes('--test-cancellation')) {
@@ -188,5 +190,5 @@ if (process.argv.includes('--test-cancellation')) {
   await signOut(rebound);
 }
 process.stdout.write(
-  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、联系邮箱、改密、双码换号、简历读写、回收站和账号隔离。\n',
+  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、昵称和联系邮箱、改密、双码换号、简历读写、回收站和账号隔离。\n',
 );

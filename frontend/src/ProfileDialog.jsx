@@ -1,12 +1,16 @@
-import React, { useId, useState } from 'react';
-import { Eye, EyeOff, LockKeyhole, Phone, UserRound } from 'lucide-react';
+import React, { useId, useRef, useState } from 'react';
+import { Camera, Eye, EyeOff, LockKeyhole, Phone, UserRound } from 'lucide-react';
+import { AccountAvatar } from './AccountAvatar.jsx';
 import { ChangePhoneForm } from './ChangePhoneForm.jsx';
 import { CancelAccountForm } from './CancelAccountForm.jsx';
 import { changePassword, updateProfile } from './api.js';
 import { Dialog } from './Dialog.jsx';
 import { IconButton } from './IconButton.jsx';
+import { readAvatar } from './import.js';
 
-/** @import { Session, EndSession, Notify, LibraryStore } from './types' */
+/** @import { AccountProfile, Session, EndSession, Notify, LibraryStore } from './types' */
+
+const maxNicknameLength = 24;
 
 /**
  * 每个密码框独立控制可见性，明文只在提交时从表单读取。
@@ -41,17 +45,32 @@ function PasswordField({ name, label, placeholder, minLength }) {
 }
 
 /**
- * 资料、改密、换号与注销分别提交。切换时保留未保存的邮箱，清空密码和验证码。
+ * 资料、改密、换号与注销分别提交。切换时保留未保存的资料，清空密码和验证码。
  * @param {object} props 个人信息对话框参数。
  * @param {Session} props.session 当前登录会话。
  * @param {LibraryStore} props.store 换号前同步当前账号的简历草稿。
- * @param {string} props.initialEmail 已保存的联系邮箱。
+ * @param {AccountProfile} props.initialProfile 已保存的个人资料。
+ * @param {(profile: AccountProfile) => void} props.onSaved 保存后同步顶栏展示。
  * @param {EndSession} props.endSession 会话失效回调。
  * @param {() => void} props.onDismiss 关闭对话框。
  * @param {Notify} props.notify 保存成功提示。
  */
-export function ProfileDialog({ session, store, initialEmail, endSession, onDismiss, notify }) {
-  const [email, setEmail] = useState(initialEmail);
+export function ProfileDialog({
+  session,
+  store,
+  initialProfile,
+  onSaved,
+  endSession,
+  onDismiss,
+  notify,
+}) {
+  const [email, setEmail] = useState(initialProfile.email);
+  const [nickname, setNickname] = useState(initialProfile.nickname);
+  const [avatar, setAvatar] = useState(initialProfile.avatar);
+  const [reading, setReading] = useState(false);
+  const fileInput = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const nicknameLength = Array.from(nickname.trim()).length;
+  const tooLong = nicknameLength > maxNicknameLength;
   const [page, setPage] = useState('profile');
   const editingPassword = page === 'password';
   const [busy, setBusy] = useState(false);
@@ -59,6 +78,29 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
   const [message, setMessage] = useState('');
   const minimum = session.passwordMinLength ?? 10;
   const submitLabel = editingPassword ? '确认修改' : '保存';
+  const avatarLabel = avatar ? '更换头像' : '上传头像';
+
+  const chooseAvatar = async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    // 允许用户连续选择同一个文件，失败时仍保留原来的预览。
+    input.value = '';
+    if (!file || busy) {
+      return;
+    }
+    setError('');
+    setMessage('');
+    setReading(true);
+    setBusy(true);
+    try {
+      setAvatar(await readAvatar(file));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setReading(false);
+      setBusy(false);
+    }
+  };
 
   const switchPage = (next) => {
     setPage(next);
@@ -77,7 +119,16 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
     setBusy(true);
     try {
       if (!editingPassword) {
-        await updateProfile(session, email.trim());
+        if (tooLong) {
+          return setError(`昵称不能超过 ${maxNicknameLength} 个字符`);
+        }
+        const profile = { email: email.trim(), nickname: nickname.trim(), avatar };
+        await updateProfile(session, {
+          email: profile.email,
+          nickname: profile.nickname === initialProfile.nickname ? undefined : profile.nickname,
+          avatar: avatar === initialProfile.avatar ? undefined : avatar,
+        });
+        onSaved(profile);
         onDismiss();
         notify('个人信息已保存');
         return;
@@ -105,7 +156,9 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
       } else if (failure.status === 409) {
         setError('密码已在其他设备上修改，请重新登录');
       } else if (failure.status === 400) {
-        setError(editingPassword ? `请设置 ${minimum} 至 128 位的新密码` : '请检查邮箱格式');
+        setError(
+          editingPassword ? `请设置 ${minimum} 至 128 位的新密码` : '请检查昵称、头像或邮箱格式',
+        );
       } else {
         setError('保存失败，请检查网络后重试');
       }
@@ -199,6 +252,59 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
               </>
             ) : (
               <>
+                <div className="profile-avatar">
+                  <AccountAvatar avatar={avatar} nickname={nickname} />
+                  <div>
+                    <div className="avatar-actions">
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => fileInput.current.click()}
+                      >
+                        <Camera size={16} aria-hidden="true" />
+                        {reading ? '处理中…' : avatarLabel}
+                      </button>
+                      {avatar && (
+                        <button
+                          type="button"
+                          className="remove-avatar"
+                          onClick={() => {
+                            setAvatar('');
+                            setError('');
+                          }}
+                        >
+                          移除头像
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="file"
+                      aria-label="选择头像"
+                      accept="image/jpeg,image/png,image/webp"
+                      ref={fileInput}
+                      onChange={chooseAvatar}
+                      hidden
+                    />
+                    <p>JPG、PNG、WebP，≤ 5 MB</p>
+                  </div>
+                </div>
+                <label htmlFor="profile-nickname" className="nickname-label">
+                  昵称（选填）
+                  <span id="nickname-count" className={tooLong ? 'over-limit' : ''}>
+                    {tooLong && '已超出上限 '}
+                    {nicknameLength}/{maxNicknameLength}
+                  </span>
+                </label>
+                <input
+                  id="profile-nickname"
+                  name="nickname"
+                  autoComplete="nickname"
+                  placeholder="请输入昵称"
+                  value={nickname}
+                  aria-describedby="nickname-count"
+                  aria-invalid={tooLong}
+                  onChange={(event) => setNickname(event.target.value)}
+                />
                 <label>
                   登录手机号
                   <input type="tel" value={session.user.phone} readOnly />
@@ -214,7 +320,7 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
                     onChange={(event) => setEmail(event.target.value)}
                   />
                 </label>
-                <p>邮箱仅用于个人联系，不用于登录。修改后不会更改简历中的联系方式。</p>
+                <p>邮箱仅用于联系。账号资料不会同步到简历。</p>
               </>
             )}
           </fieldset>
@@ -237,8 +343,12 @@ export function ProfileDialog({ session, store, initialEmail, endSession, onDism
             <button type="button" className="outline" disabled={busy} onClick={onDismiss}>
               取消
             </button>
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? '保存中…' : submitLabel}
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy || (!editingPassword && tooLong)}
+            >
+              {busy && !reading ? '保存中…' : submitLabel}
             </button>
           </div>
         </form>
