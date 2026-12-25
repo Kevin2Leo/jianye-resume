@@ -1,5 +1,7 @@
 package com.jianye.resume;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.HttpCookie;
@@ -7,10 +9,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Base64;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+
+import javax.imageio.ImageIO;
 
 import com.jianye.resume.cache.LocalSmsInbox;
 import com.jianye.resume.dto.CancelAccountDTO;
@@ -459,6 +465,72 @@ class ResumeApiTest {
             assertEquals(contact, returning.send(path, null).body());
             var doc = mapper.readTree(returning.send("/resumes/" + id, null).body()).get("document");
             assertEquals("", doc.get("basic").get("email").asString());
+        }
+    }
+
+    /** 构造不同尺寸的测试缩略图，避免在测试代码中保存真实照片。 */
+    private String avatar(int width, int height) throws Exception {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "JPEG", bytes);
+        return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes.toByteArray());
+    }
+
+    @Test
+    @DisplayName("头像昵称只属于本人，登录后可恢复，旧客户端更新邮箱时不覆盖新资料")
+    void profilePersistsAndIsIsolated() throws Exception {
+        String path = "/account/profile";
+        String data = mapper.writeValueAsString(Map.of("email", "", "nickname", "  简页用户🌿  ",
+                "avatar", avatar(256, 256)));
+        try (var owner = new Browser(); var other = new Browser(); var returning = new Browser()) {
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            assertEquals(200, owner.send("/resumes/" + id, change(0, false)).statusCode());
+            assertEquals(204, owner.send(path, data).statusCode());
+            var saved = mapper.readTree(owner.send(path, null).body());
+            assertEquals("简页用户🌿", saved.get("nickname").asString());
+            String avatar = saved.get("avatar").asString();
+            assertTrue(avatar.startsWith("data:image/jpeg;base64,/9j/"));
+            assertFalse(owner.session().contains("avatar"));
+            assertFalse(owner.send("/resumes/" + id, null).body().contains("简页用户"));
+            assertEquals("{\"email\":\"\"}", other.send(path, null).body());
+            other.expected = owner.expected;
+            assertEquals(403, other.send(path, data).statusCode());
+            assertEquals(204, owner.send(path, "{\"email\":\"contact@example.org\"}").statusCode());
+            returning.session();
+            assertEquals(204, returning.login(phone, TEST_PASSWORD));
+            returning.expected = owner.expected;
+            // 登录后令牌已轮换，保存前需和浏览器一样重新读取会话。
+            returning.session();
+            var restored = mapper.readTree(returning.send(path, null).body());
+            assertEquals("contact@example.org", restored.get("email").asString());
+            assertEquals("简页用户🌿", restored.get("nickname").asString());
+            assertEquals(avatar, restored.get("avatar").asString());
+            assertEquals(204, returning.send(path, "{\"email\":\"\",\"avatar\":\"\",\"nickname\":\"  \"}").statusCode());
+            assertEquals("{\"email\":\"\"}", owner.send(path, null).body());
+        }
+    }
+
+    @Test
+    @DisplayName("拒绝超长和多行昵称、外部图片、伪造图像及超限头像，原资料保持不变")
+    void profileRejectsInvalidUpdates() throws Exception {
+        String path = "/account/profile";
+        try (var owner = new Browser()) {
+            owner.signUp(phone);
+            String valid = mapper.writeValueAsString(Map.of("email", "", "nickname", "🌿".repeat(24)));
+            assertEquals(204, owner.send(path, valid).statusCode());
+            var initial = mapper.readTree(owner.send(path, null).body());
+            for (String name : new String[]{"星".repeat(25), "多行\n昵称", "不可\u0000见"}) {
+                String body = mapper.writeValueAsString(Map.of("email", "", "nickname", name));
+                assertEquals(400, owner.send(path, body).statusCode());
+            }
+            for (String invalid : new String[]{"https://example.org/image.jpg", "data:image/svg+xml,<svg/>",
+                    "data:image/jpeg;base64,????", "data:image/jpeg;base64,ZmFrZQ==",
+                    avatar(257, 257), avatar(64, 32), "A".repeat(180_001)}) {
+                String body = mapper.writeValueAsString(Map.of("email", "", "nickname", "新昵称", "avatar", invalid));
+                assertEquals(400, owner.send(path, body).statusCode());
+            }
+            assertEquals(initial, mapper.readTree(owner.send(path, null).body()));
         }
     }
 
