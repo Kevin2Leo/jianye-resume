@@ -22,6 +22,7 @@ import com.jianye.resume.cache.LocalSmsInbox;
 import com.jianye.resume.dto.CancelAccountDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountCancellationService;
+import com.jianye.resume.service.LoginRecordService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -80,6 +81,9 @@ class ResumeApiTest {
     @Autowired
     private AccountCancellationService cancellationService;
 
+    @Autowired
+    private LoginRecordService loginRecordService;
+
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
     private final String phone = Long.toString(PHONE_SEQUENCE.incrementAndGet());
@@ -101,9 +105,14 @@ class ResumeApiTest {
         private final String root = "http://127.0.0.1:" + port + "/api";
         private String csrf;
         private String expected;
+        private String userAgent;
 
         HttpResponse<String> send(String path, String body) throws Exception {
             var request = HttpRequest.newBuilder(URI.create(root + path));
+            if (userAgent != null) {
+                request.header("User-Agent", userAgent);
+                request.header("X-Forwarded-For", "192.0.2.123");
+            }
             if (expected != null) {
                 request.header("X-Jianye-Account", expected);
             }
@@ -347,6 +356,88 @@ class ResumeApiTest {
             browser.signUp(phone);
             assertEquals(403, browser.requestLoginCode(phone).statusCode());
             assertEquals(403, browser.loginByCode(phone, "012345"));
+        }
+    }
+
+    @Test
+    @DisplayName("两种登录各生成一条记录，失败、刷新和查询均不重复记录，来源地址不采信客户端转发头")
+    void recordsOnlySuccessfulLogins() throws Exception {
+        String path = "/account/login-records";
+        try (var owner = new Browser(); var mobile = new Browser()) {
+            owner.userAgent = "Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36 Edg/120.0";
+            long start = System.currentTimeMillis();
+            owner.signUp(phone);
+            owner.session();
+            mobile.session();
+            assertEquals(401, mobile.login(phone, "wrong-password"));
+            assertEquals(422, mobile.loginByCode(phone, "111111"));
+            var first = mapper.readTree(owner.send(path, null).body());
+            assertEquals(1, first.size());
+            assertEquals(3, first.get(0).size());
+            assertEquals("127.0.0.1", first.get(0).get("ip").asString());
+            assertEquals("Windows · Edge", first.get(0).get("device").asString());
+            assertTrue(first.get(0).get("loginTime").asLong() >= start);
+            mobile.userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Version/17.0 Mobile/15E148 Safari/604.1";
+            when(inbox.consumeLogin(eq(phone), anyString(), eq("012345"))).thenReturn(true);
+            assertEquals(204, mobile.loginByCode(phone, "012345"));
+            mobile.expected = owner.expected;
+            var recent = mapper.readTree(mobile.send(path, null).body());
+            assertEquals(2, recent.size());
+            assertEquals("iOS · Safari", recent.get(0).get("device").asString());
+            assertEquals(first.get(0), recent.get(1));
+            assertTrue(recent.get(0).get("loginTime").asLong() >= recent.get(1).get("loginTime").asLong());
+            assertEquals(recent, mapper.readTree(owner.send(path, null).body()));
+        }
+    }
+
+    @Test
+    @DisplayName("登录记录只允许本人查询，拒绝匿名请求和其他标签页的账号标识")
+    void loginRecordsRequireMatchingAccount() throws Exception {
+        String path = "/account/login-records";
+        try (var owner = new Browser(); var other = new Browser()) {
+            assertEquals(401, owner.send(path, null).statusCode());
+            owner.signUp(phone);
+            other.userAgent = "Android Chrome/120.0 Mobile Safari/537.36 MicroMessenger/8.0";
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            var response = other.send(path + "?accountId=" + owner.expected, null);
+            assertEquals(200, response.statusCode());
+            var records = mapper.readTree(response.body());
+            assertEquals(1, records.size());
+            assertEquals("Android · 微信", records.get(0).get("device").asString());
+            assertFalse(owner.send(path, null).body().contains("微信"));
+            other.expected = owner.expected;
+            assertEquals(403, other.send(path, null).statusCode());
+            other.expected = null;
+            assertEquals(400, other.send(path, null).statusCode());
+            assertEquals(403, owner.send(path, "{}").statusCode());
+        }
+    }
+
+    @Test
+    @DisplayName("仅保留本账号最近五十次成功登录，旧手机号不能追加记录")
+    void loginHistoryIsBoundedPerAccount() throws Exception {
+        String path = "/account/login-records";
+        try (var owner = new Browser(); var other = new Browser()) {
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            UUID ownerId = UUID.fromString(owner.expected);
+            var stale = new LoginUser(ownerId, "13800000000", "");
+            assertFalse(loginRecordService.confirmLogin(stale, "127.0.0.1", null));
+            assertEquals(1, loginRecordService.listRecent(ownerId).size());
+            for (int index = 1; index <= 50; index++) {
+                jdbc.sql("INSERT INTO login_records (account_id, login_time, ip, device) VALUES (?, ?, ?, ?)")
+                        .params(owner.expected, 1L, "192.0.2." + index, "Windows").update();
+            }
+            var user = new LoginUser(ownerId, phone, "");
+            assertTrue(loginRecordService.confirmLogin(user, "2001:db8::1", null));
+            var records = mapper.readTree(owner.send(path, null).body());
+            assertEquals(50, records.size());
+            assertEquals("2001:db8::1", records.get(0).get("ip").asString());
+            assertEquals("未知设备", records.get(0).get("device").asString());
+            assertEquals("192.0.2.2", records.get(49).get("ip").asString());
+            assertEquals(50, jdbc.sql("SELECT COUNT(*) FROM login_records WHERE account_id = ?")
+                    .param(owner.expected).query(Integer.class).single());
+            assertEquals(1, mapper.readTree(other.send(path, null).body()).size());
         }
     }
 
@@ -678,6 +769,8 @@ class ResumeApiTest {
             assertEquals(401, owner.send("/resumes", null).statusCode());
             assertEquals(401, device.send("/resumes", null).statusCode());
             assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM accounts WHERE id = ?")
+                    .param(owner.expected).query(Integer.class).single());
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM login_records WHERE account_id = ?")
                     .param(owner.expected).query(Integer.class).single());
             assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM resumes WHERE owner_id = ?")
                     .param(owner.expected).query(Integer.class).single());
