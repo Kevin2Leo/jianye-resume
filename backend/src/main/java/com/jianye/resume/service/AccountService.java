@@ -31,15 +31,6 @@ public interface AccountService extends UserDetailsService {
     boolean isLocalSmsEnabled();
 
     /**
-     * 认证完成时核对当前账号和手机号的绑定关系。
-     *
-     * @param accountId 账号标识
-     * @param phone 认证时使用的手机号
-     * @return 当前绑定是否仍然有效
-     */
-    boolean isPhoneBound(UUID accountId, String phone);
-
-    /**
      * 向未注册的手机号发送注册验证码。
      *
      * @param phone 待注册手机号

@@ -14,7 +14,7 @@ import com.jianye.resume.entity.AccountDO;
 public interface AccountMapper extends BaseMapper<AccountDO> {
 
     /**
-     * 注销事务内锁定本人账号，避免与换号、修改密码以及关联简历的写入交错。
+     * 登录确认或注销事务内锁定本人账号，避免与换号、改密等操作交错。
      *
      * @param accountId 当前登录账号标识
      * @return 锁定的账号，账号已注销时为空
@@ -32,18 +32,6 @@ public interface AccountMapper extends BaseMapper<AccountDO> {
      */
     default boolean existsByPhone(String phone) {
         return exists(Wrappers.<AccountDO>lambdaQuery().eq(AccountDO::getPhone, phone));
-    }
-
-    /**
-     * 检查指定账号和手机号是否仍然匹配。
-     *
-     * @param accountId 账号标识
-     * @param phone 登录手机号
-     * @return 是否仍为该账号的登录手机号
-     */
-    default boolean existsBinding(String accountId, String phone) {
-        return exists(Wrappers.<AccountDO>lambdaQuery()
-                .eq(AccountDO::getId, accountId).eq(AccountDO::getPhone, phone));
     }
 
     /**

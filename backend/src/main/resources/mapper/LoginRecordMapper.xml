@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.jianye.resume.mapper.LoginRecordMapper">
+    <insert id="insertRecord">
+        INSERT INTO login_records (account_id, login_time, ip, device)
+        VALUES (#{accountId}, #{loginTime}, #{ip}, #{device})
+    </insert>
+
+    <select id="listRecent" resultType="com.jianye.resume.vo.LoginRecordVO">
+        SELECT login_time, ip, device
+        FROM login_records
+        WHERE account_id = #{accountId}
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="firstExpiredId" resultType="java.lang.Long">
+        SELECT id FROM login_records
+        WHERE account_id = #{accountId}
+        ORDER BY id DESC
+        LIMIT 1 OFFSET #{limit}
+    </select>
+
+    <delete id="deleteThrough">
+        DELETE FROM login_records
+        WHERE account_id = #{accountId} AND id &lt;= #{lastId}
+    </delete>
+</mapper>

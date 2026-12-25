@@ -109,6 +109,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/session").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/account/login-records").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/api/account/cancel/code",
                                 "/api/account/cancel").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/register/code",

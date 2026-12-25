@@ -68,12 +68,6 @@ public class AccountServiceImpl implements AccountService {
 
     /** {@inheritDoc} */
     @Override
-    public boolean isPhoneBound(UUID accountId, String phone) {
-        return accountMapper.existsBinding(accountId.toString(), phone);
-    }
-
-    /** {@inheritDoc} */
-    @Override
     public void requestRegistrationCode(String phone, String clientIp) {
         inbox.sendRegistration(phone, clientIp, !accountMapper.existsByPhone(phone));
     }

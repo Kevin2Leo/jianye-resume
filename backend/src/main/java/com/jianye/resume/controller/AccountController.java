@@ -1,5 +1,6 @@
 package com.jianye.resume.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.jianye.resume.dto.AccountProfileDTO;
@@ -10,7 +11,9 @@ import com.jianye.resume.dto.PhoneChangeCodeDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountCancellationService;
 import com.jianye.resume.service.AccountService;
+import com.jianye.resume.service.LoginRecordService;
 import com.jianye.resume.service.PhoneChangeService;
+import com.jianye.resume.vo.LoginRecordVO;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -43,6 +46,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccountController {
 
     private final AccountService accountService;
+    private final LoginRecordService loginRecordService;
     private final AccountCancellationService cancellationService;
     private final PhoneChangeService phoneChangeService;
     private final SessionRegistry sessions;
@@ -54,11 +58,14 @@ public class AccountController {
      * @param accountService 账号服务
      * @param phoneChangeService 登录手机号换绑服务
      * @param cancellationService 账号注销服务
+     * @param loginRecordService 登录记录查询服务
      * @param sessions 当前实例的登录会话注册表
      */
     public AccountController(AccountService accountService, PhoneChangeService phoneChangeService,
-                             AccountCancellationService cancellationService, SessionRegistry sessions) {
+                             AccountCancellationService cancellationService, LoginRecordService loginRecordService,
+                             SessionRegistry sessions) {
         this.accountService = accountService;
+        this.loginRecordService = loginRecordService;
         this.cancellationService = cancellationService;
         this.phoneChangeService = phoneChangeService;
         this.sessions = sessions;
@@ -76,6 +83,17 @@ public class AccountController {
         if (!user.getId().equals(expectedId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
+    }
+
+    /**
+     * 只使用当前认证身份查询登录记录，前端不能指定其他账号。
+     *
+     * @param user 当前登录账号
+     * @return 按登录顺序倒序排列的本人登录记录
+     */
+    @GetMapping("/login-records")
+    public List<LoginRecordVO> listLoginRecords(@AuthenticationPrincipal LoginUser user) {
+        return loginRecordService.listRecent(user.getId());
     }
 
     /**
