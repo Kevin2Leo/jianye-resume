@@ -47,11 +47,15 @@ public class LoginRecordServiceImpl implements LoginRecordService {
         if (account == null || !user.getUsername().equals(account.getPhone())) {
             return false;
         }
-        recordMapper.insertRecord(accountId, System.currentTimeMillis(), ip, LoginDevice.describe(userAgent));
+        long loginTime = System.currentTimeMillis();
+        String device = LoginDevice.describe(userAgent);
+        recordMapper.insertRecord(accountId, loginTime, ip, device);
         Long expiredId = recordMapper.firstExpiredId(accountId, RECORD_LIMIT);
         if (expiredId != null) {
             recordMapper.deleteThrough(accountId, expiredId);
         }
+        // 在线设备跟随认证主体的生命周期，历史记录被清理不会影响仍然在线的会话。
+        user.bindDevice(loginTime, ip, device);
         return true;
     }
 

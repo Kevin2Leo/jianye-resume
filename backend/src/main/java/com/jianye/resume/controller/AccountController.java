@@ -11,8 +11,10 @@ import com.jianye.resume.dto.PhoneChangeCodeDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountCancellationService;
 import com.jianye.resume.service.AccountService;
+import com.jianye.resume.service.LoginDeviceService;
 import com.jianye.resume.service.LoginRecordService;
 import com.jianye.resume.service.PhoneChangeService;
+import com.jianye.resume.vo.LoginDeviceVO;
 import com.jianye.resume.vo.LoginRecordVO;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +28,7 @@ import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -46,6 +49,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccountController {
 
     private final AccountService accountService;
+    private final LoginDeviceService loginDeviceService;
     private final LoginRecordService loginRecordService;
     private final AccountCancellationService cancellationService;
     private final PhoneChangeService phoneChangeService;
@@ -59,12 +63,14 @@ public class AccountController {
      * @param phoneChangeService 登录手机号换绑服务
      * @param cancellationService 账号注销服务
      * @param loginRecordService 登录记录查询服务
+     * @param loginDeviceService 登录设备管理服务
      * @param sessions 当前实例的登录会话注册表
      */
     public AccountController(AccountService accountService, PhoneChangeService phoneChangeService,
                              AccountCancellationService cancellationService, LoginRecordService loginRecordService,
-                             SessionRegistry sessions) {
+                             LoginDeviceService loginDeviceService, SessionRegistry sessions) {
         this.accountService = accountService;
+        this.loginDeviceService = loginDeviceService;
         this.loginRecordService = loginRecordService;
         this.cancellationService = cancellationService;
         this.phoneChangeService = phoneChangeService;
@@ -94,6 +100,44 @@ public class AccountController {
     @GetMapping("/login-records")
     public List<LoginRecordVO> listLoginRecords(@AuthenticationPrincipal LoginUser user) {
         return loginRecordService.listRecent(user.getId());
+    }
+
+    /**
+     * 查询当前账号仍然有效的登录设备。
+     *
+     * @param user 当前登录账号
+     * @param session 发起查询的会话
+     * @return 当前设备在前的在线设备列表
+     */
+    @GetMapping("/devices")
+    public List<LoginDeviceVO> listDevices(@AuthenticationPrincipal LoginUser user, HttpSession session) {
+        return loginDeviceService.listOnline(user, session.getId());
+    }
+
+    /**
+     * 退出本人指定的其他设备。
+     *
+     * @param user 当前登录账号
+     * @param session 需要保留的当前会话
+     * @param deviceId 目标设备标识
+     */
+    @PostMapping("/devices/{deviceId}/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logoutDevice(@AuthenticationPrincipal LoginUser user, HttpSession session,
+                             @PathVariable("deviceId") UUID deviceId) {
+        loginDeviceService.logoutDevice(user, session.getId(), deviceId);
+    }
+
+    /**
+     * 仅保留当前会话，其他设备需要重新登录。
+     *
+     * @param user 当前登录账号
+     * @param session 发起请求的会话
+     */
+    @PostMapping("/devices/logout-others")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logoutOtherDevices(@AuthenticationPrincipal LoginUser user, HttpSession session) {
+        loginDeviceService.logoutOthers(user, session.getId());
     }
 
     /**
@@ -202,8 +246,6 @@ public class AccountController {
                                @RequestBody @Valid ChangePasswordDTO request) {
         accountService.changePassword(user.getId(), request.currentPassword(),
                 request.newPassword(), request.confirmPassword());
-        sessions.getAllSessions(user, false).stream()
-                .filter(info -> !info.getSessionId().equals(session.getId()))
-                .forEach(SessionInformation::expireNow);
+        loginDeviceService.logoutOthers(user, session.getId());
     }
 }

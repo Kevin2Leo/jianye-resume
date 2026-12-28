@@ -31,6 +31,10 @@ public final class BusinessException extends RuntimeException {
         INVALID_NEW_PASSWORD,
         /** 头像格式、尺寸或内容不符合要求。 */
         INVALID_AVATAR,
+        /** 当前设备只能通过正常退出流程结束登录。 */
+        CURRENT_DEVICE,
+        /** 目标设备不属于当前账号或已经退出登录。 */
+        DEVICE_NOT_FOUND,
         /** 原密码与当前账号不匹配。 */
         INCORRECT_PASSWORD,
         /** 校验原密码后，其他请求已更新密码。 */

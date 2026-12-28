@@ -28,13 +28,13 @@ public class BusinessExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException exception) {
         HttpStatus status = switch (exception.getReason()) {
-            case INVALID_NEW_PASSWORD, INVALID_AVATAR, SAME_PHONE -> HttpStatus.BAD_REQUEST;
+            case INVALID_NEW_PASSWORD, INVALID_AVATAR, SAME_PHONE, CURRENT_DEVICE -> HttpStatus.BAD_REQUEST;
             case STALE_ACCOUNT -> HttpStatus.UNAUTHORIZED;
             case INCORRECT_PASSWORD, INVALID_SMS_CODE -> HttpStatus.UNPROCESSABLE_CONTENT;
             case SMS_RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case SMS_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case PHONE_REGISTERED, PASSWORD_CHANGED, REVISION_CONFLICT, IMPORT_CONFLICT -> HttpStatus.CONFLICT;
-            case RESUME_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case RESUME_NOT_FOUND, DEVICE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DOCUMENT_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;
         };
         return ProblemDetail.forStatus(status);
