@@ -1,4 +1,4 @@
-/** @import { AccountProfile, LoginRecord, Session } from './types' */
+/** @import { AccountProfile, LoginDevice, LoginRecord, Session } from './types' */
 
 const requestTimeoutMs = 10000;
 
@@ -163,6 +163,29 @@ export async function getProfile(session, signal) {
  */
 export const getLoginRecords = (session, signal) =>
   request('/account/login-records', { session, signal });
+
+/**
+ * @param {Session} session 当前登录会话。
+ * @param {AbortSignal} [signal] 离开设备管理时取消请求。
+ * @returns {Promise<LoginDevice[]>} 当前账号有效的登录设备，当前设备在前。
+ */
+export const getLoginDevices = (session, signal) =>
+  request('/account/devices', { session, signal });
+
+/**
+ * @param {Session} session 当前登录会话。
+ * @param {string} deviceId 目标设备本次登录的独立标识。
+ * @returns {Promise<void>} 指定的其他设备已退出。
+ */
+export const logoutDevice = (session, deviceId) =>
+  request(`/account/devices/${encodeURIComponent(deviceId)}/logout`, { method: 'POST', session });
+
+/**
+ * @param {Session} session 需要保留的当前登录会话。
+ * @returns {Promise<void>} 本账号的其他设备均已退出。
+ */
+export const logoutOtherDevices = (session) =>
+  request('/account/devices/logout-others', { method: 'POST', session });
 
 /**
  * 未修改的头像无需重复上传。传入空字符串表示主动移除，账号归属由服务端确定。

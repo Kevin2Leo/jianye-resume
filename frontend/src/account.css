@@ -395,6 +395,10 @@
   box-shadow: 0 1px 4px #18332e17;
   font-weight: 600;
 }
+/* 五项设置在桌面端同排显示，窄屏改为三项加两项。 */
+.profile-options:has(button:nth-child(5)) svg {
+  display: none;
+}
 /* 登录记录显示完整地址，长 IPv6 地址在设备名下方折行。 */
 .login-records {
   margin-top: 18px;
@@ -461,6 +465,86 @@
 }
 .login-records [role='alert'] {
   color: #ac3333;
+}
+.login-devices {
+  margin-top: 16px;
+  color: #586b68;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.login-devices strong {
+  color: #1d3833;
+  font-size: 14px;
+  font-weight: 600;
+}
+.login-devices ul {
+  list-style: none;
+  margin: 6px 0 12px;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+.login-devices li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+.device-details {
+  display: grid;
+  gap: 3px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.device-details strong {
+  margin-bottom: 2px;
+}
+.device-details time,
+.device-details bdi {
+  margin-left: 5px;
+  color: #304541;
+}
+.device-current,
+.device-logout {
+  padding: 5px 9px;
+  line-height: 18px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.device-current {
+  color: #08614f;
+  background: var(--soft);
+}
+.device-logout,
+.logout-others {
+  color: #ac3333;
+  background: white;
+  border: 1px solid #ecd7d5;
+}
+.device-logout:hover,
+.logout-others:hover {
+  background: #fff5f3;
+  border-color: #dfb8b4;
+}
+.logout-others {
+  margin-top: 14px;
+  width: 100%;
+}
+.login-devices p {
+  line-height: 1.65;
+}
+.login-devices .dialog {
+  color: #1e2932;
+  font-size: 14px;
+  width: min(90%, 390px);
+}
+.login-devices .dialog .device-details {
+  margin: 16px 0 12px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  color: #586b68;
+  background: var(--gray);
 }
 .account-profile fieldset {
   border: none;
@@ -671,6 +755,30 @@
   .login-device strong {
     margin-bottom: 3px;
   }
+  .login-devices li {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 10px;
+    position: relative;
+  }
+  .login-devices .login-device-icon {
+    display: none;
+  }
+  .login-devices li .device-details {
+    gap: 1px;
+  }
+  .login-devices li strong {
+    padding-right: 79px;
+    min-height: 26px;
+  }
+  .device-current,
+  .device-logout {
+    position: absolute;
+    top: 7px;
+    right: 0;
+  }
+  .login-devices .logout-others {
+    margin-top: 10px;
+  }
   .change-code {
     grid-template-columns: minmax(0, 1fr) 94px;
     gap: 6px;
@@ -719,8 +827,21 @@
     padding: 0 7px;
   }
 }
+@media (max-width: 440px) {
+  .profile-options:has(button:nth-child(5)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .profile-options:has(button:nth-child(5)) button {
+    grid-column: span 2;
+    height: 32px;
+  }
+  .profile-options:has(button:nth-child(5)) button:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
 @media (max-width: 380px) {
-  .profile-options:has(button:nth-child(4)) {
+  .profile-options:has(button:nth-child(4):last-child) {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

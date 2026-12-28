@@ -1,20 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Monitor, RefreshCw, Smartphone, Tablet } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { getLoginRecords } from './api.js';
 import { IconButton } from './IconButton.jsx';
+import { DeviceIcon, DeviceTime } from './LoginDeviceInfo.jsx';
 
 /** @import { EndSession, LoginRecord, Session } from './types' */
 
 const pageSize = 4;
-const localTime = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-});
 
 /**
  * 时间按查看记录时的本地时区展示，保留机器可读的标准时间。
@@ -22,26 +14,16 @@ const localTime = new Intl.DateTimeFormat('zh-CN', {
  */
 function LoginRecordRow({ record }) {
   const { loginTime, device, ip } = record;
-  let Device = Monitor;
-  if (device.startsWith('iPad')) {
-    Device = Tablet;
-  } else if (/^(Android|iOS)/.test(device)) {
-    Device = Smartphone;
-  }
   return (
     <li>
-      <span className="login-device-icon">
-        <Device size={19} aria-hidden="true" />
-      </span>
+      <DeviceIcon device={device} />
       <div className="login-device">
         <strong>{device}</strong>
         <span>
           登录 IP <bdi>{ip}</bdi>
         </span>
       </div>
-      <time aria-label="登录时间" dateTime={new Date(loginTime).toISOString()}>
-        {localTime.format(loginTime)}
-      </time>
+      <DeviceTime label="登录时间" value={loginTime} />
     </li>
   );
 }

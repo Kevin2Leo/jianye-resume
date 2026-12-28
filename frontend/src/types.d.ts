@@ -52,6 +52,13 @@ export interface LoginRecord {
   device: string;
 }
 
+/** 设备标识仅用于管理本人会话，不能作为登录凭据。 */
+export interface LoginDevice extends LoginRecord {
+  deviceId: string;
+  lastActiveTime: number;
+  current: boolean;
+}
+
 export interface Session {
   user: { id: string; phone: string } | null;
   csrfToken: string;

@@ -1,11 +1,21 @@
 import React, { useId, useRef, useState } from 'react';
-import { Camera, Eye, EyeOff, History, LockKeyhole, Phone, UserRound } from 'lucide-react';
+import {
+  Camera,
+  Eye,
+  EyeOff,
+  History,
+  LockKeyhole,
+  MonitorSmartphone,
+  Phone,
+  UserRound,
+} from 'lucide-react';
 import { AccountAvatar } from './AccountAvatar.jsx';
 import { ChangePhoneForm } from './ChangePhoneForm.jsx';
 import { CancelAccountForm } from './CancelAccountForm.jsx';
 import { changePassword, updateProfile } from './api.js';
 import { Dialog } from './Dialog.jsx';
 import { IconButton } from './IconButton.jsx';
+import { LoginDevices } from './LoginDevices.jsx';
 import { LoginRecords } from './LoginRecords.jsx';
 import { readAvatar } from './import.js';
 
@@ -224,6 +234,15 @@ export function ProfileDialog({
           <History size={16} aria-hidden="true" />
           登录记录
         </button>
+        <button
+          type="button"
+          aria-pressed={page === 'devices'}
+          disabled={busy}
+          onClick={() => switchPage('devices')}
+        >
+          <MonitorSmartphone size={16} aria-hidden="true" />
+          登录设备
+        </button>
       </div>
       {message && (
         <div role="status" className="profile-success">
@@ -231,6 +250,9 @@ export function ProfileDialog({
         </div>
       )}
       {page === 'history' && <LoginRecords session={session} endSession={endSession} />}
+      {page === 'devices' && (
+        <LoginDevices session={session} endSession={endSession} busy={busy} setBusy={setBusy} />
+      )}
       {page === 'phone' && (
         <ChangePhoneForm
           session={session}

@@ -254,14 +254,26 @@ function SignedIn({ session, endSession, editor: Editor }) {
       session.user.id,
       expire,
     );
-    const verify = async () => {
+    const checkSession = async () => {
       try {
         const current = await getSession(controller.signal);
         if (!controller.signal.aborted && current.user?.id !== session.user.id) {
           expire();
         }
-      } catch {
-        // 网络暂时中断时保留本地编辑，仍由空闲计时器控制会话期限。
+      } catch (error) {
+        // 被其他设备退出后，第一次请求会直接返回 401。网络错误仍保留未同步的草稿。
+        if (!controller.signal.aborted && (error.status === 401 || error.status === 403)) {
+          expire();
+        }
+      }
+    };
+    // 切回标签页时焦点和可见性事件可能同时触发，共用一次会话检查。
+    let verification;
+    const verify = () => {
+      if (!document.hidden && !controller.signal.aborted) {
+        verification ??= checkSession().finally(() => {
+          verification = null;
+        });
       }
     };
     let timer;
@@ -278,6 +290,7 @@ function SignedIn({ session, endSession, editor: Editor }) {
     window.addEventListener('online', library.sync);
     window.addEventListener('focus', verify);
     window.addEventListener('pageshow', verify);
+    document.addEventListener('visibilitychange', verify);
     library.sync().then(() => {
       if (!controller.signal.aborted) {
         setStore(library);
@@ -291,6 +304,7 @@ function SignedIn({ session, endSession, editor: Editor }) {
       window.removeEventListener('online', library.sync);
       window.removeEventListener('focus', verify);
       window.removeEventListener('pageshow', verify);
+      document.removeEventListener('visibilitychange', verify);
     };
   }, [session, endSession]);
   if (!store) {
@@ -323,6 +337,14 @@ export function AccountGate({ editor }) {
   useEffect(() => {
     let active = true;
     getSession()
+      .catch((failure) => {
+        // 被远程退出后直接刷新，首次请求由安全过滤器拦截。重新读取匿名会话以恢复登录选项。
+        if (active && failure.status === 401) {
+          setNotice('登录已失效，请重新登录');
+          return getSession();
+        }
+        throw failure;
+      })
       .then((data) => {
         if (active) {
           setPasswordMinLength(data.passwordMinLength ?? 10);

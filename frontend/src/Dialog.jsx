@@ -34,6 +34,8 @@ export function Dialog({ title, children, onDismiss, busy = false }) {
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
+        // 按 Escape 只关闭最上层确认框，保留下层正在编辑的个人资料。
+        event.stopPropagation();
         if (!busy) {
           onDismiss();
         }
