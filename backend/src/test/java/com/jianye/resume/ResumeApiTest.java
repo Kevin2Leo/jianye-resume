@@ -226,6 +226,22 @@ class ResumeApiTest {
             expected = user.get("id").asString();
         }
 
+        void loginOnAnotherDevice(String number) throws Exception {
+            session();
+            assertEquals(204, login(number, TEST_PASSWORD));
+            expected = mapper.readTree(session()).get("user").get("id").asString();
+        }
+
+        String currentDeviceId() throws Exception {
+            var devices = mapper.readTree(send("/account/devices", null).body());
+            assertTrue(devices.get(0).get("current").asBoolean());
+            return devices.get(0).get("deviceId").asString();
+        }
+
+        int logoutDevice(String deviceId) throws Exception {
+            return send("/account/devices/" + deviceId + "/logout", "").statusCode();
+        }
+
         void legacyCookie(String workspace) {
             var cookie = new HttpCookie("jianye_workspace", workspace);
             cookie.setPath("/api");
@@ -356,6 +372,109 @@ class ResumeApiTest {
             browser.signUp(phone);
             assertEquals(403, browser.requestLoginCode(phone).statusCode());
             assertEquals(403, browser.loginByCode(phone, "012345"));
+        }
+    }
+
+    @Test
+    @DisplayName("密码和验证码会话均展示在本人设备中，当前设备优先，退出后仍保留登录记录")
+    void onlineDevicesFollowSessionsRatherThanHistory() throws Exception {
+        String path = "/account/devices";
+        try (var owner = new Browser(); var mobile = new Browser()) {
+            owner.userAgent = "Windows NT 10.0 Chrome/139.0";
+            owner.signUp(phone);
+            String desktopId = owner.currentDeviceId();
+            mobile.session();
+            mobile.userAgent = "iPhone Version/17.0 Mobile/15E148 Safari/604.1";
+            when(inbox.consumeLogin(eq(phone), anyString(), eq("012345"))).thenReturn(true);
+            assertEquals(204, mobile.loginByCode(phone, "012345"));
+            mobile.session();
+            mobile.expected = owner.expected;
+            String mobileId = mobile.currentDeviceId();
+            assertNotEquals(desktopId, mobileId);
+            var response = owner.send(path, null);
+            assertEquals(200, response.statusCode());
+            assertFalse(response.body().contains(owner.sessionId()));
+            assertFalse(response.body().contains(mobile.sessionId()));
+            assertFalse(response.body().contains(phone));
+            var devices = mapper.readTree(response.body());
+            assertEquals(2, devices.size());
+            assertEquals(desktopId, devices.get(0).get("deviceId").asString());
+            assertEquals("Windows · Chrome", devices.get(0).get("device").asString());
+            var target = devices.get(1);
+            assertEquals(mobileId, target.get("deviceId").asString());
+            assertFalse(target.get("current").asBoolean());
+            assertEquals("iOS · Safari", target.get("device").asString());
+            assertEquals("127.0.0.1", target.get("ip").asString());
+            var records = mapper.readTree(owner.send("/account/login-records", null).body());
+            assertEquals(records.get(0).get("loginTime"), target.get("loginTime"));
+            assertTrue(target.get("lastActiveTime").asLong() >= target.get("loginTime").asLong());
+            assertEquals(204, owner.logoutDevice(mobileId));
+            assertEquals(1, mapper.readTree(owner.send(path, null).body()).size());
+            assertEquals(401, mobile.send("/resumes", null).statusCode());
+            assertEquals(404, owner.logoutDevice(mobileId));
+            assertEquals(200, owner.send("/resumes", null).statusCode());
+            assertEquals(records, mapper.readTree(owner.send("/account/login-records", null).body()));
+        }
+    }
+
+    @Test
+    @DisplayName("相同设备信息的会话可分别退出，一键退出保留当前会话且不影响别人的账号")
+    void deviceLogoutIsScopedToActiveSessions() throws Exception {
+        String path = "/account/devices";
+        try (var owner = new Browser(); var second = new Browser(); var third = new Browser();
+             var other = new Browser()) {
+            owner.signUp(phone);
+            second.loginOnAnotherDevice(phone);
+            third.loginOnAnotherDevice(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            String current = owner.currentDeviceId();
+            String selected = second.currentDeviceId();
+            assertEquals(3, mapper.readTree(owner.send(path, null).body()).size());
+            assertEquals(204, owner.logoutDevice(selected));
+            assertEquals(401, second.send(path, null).statusCode());
+            assertEquals(200, third.send(path, null).statusCode());
+            second.loginOnAnotherDevice(phone);
+            assertNotEquals(selected, second.currentDeviceId());
+            assertEquals(404, owner.logoutDevice(selected));
+            assertEquals(204, owner.send(path + "/logout-others", "").statusCode());
+            assertEquals(1, mapper.readTree(owner.send(path, null).body()).size());
+            assertEquals(401, second.send("/auth/session", null).statusCode());
+            assertEquals(401, third.send(path, null).statusCode());
+            assertEquals(200, other.send(path, null).statusCode());
+            assertEquals(current, owner.currentDeviceId());
+            assertEquals(204, owner.send(path + "/logout-others", "").statusCode());
+        }
+    }
+
+    @Test
+    @DisplayName("设备管理拒绝匿名、跨账号、当前设备和缺少防跨站请求令牌的操作")
+    void deviceManagementRequiresOwnerAndCsrf() throws Exception {
+        String path = "/account/devices";
+        try (var owner = new Browser(); var other = new Browser(); var second = new Browser()) {
+            owner.session();
+            assertEquals(401, owner.send(path, null).statusCode());
+            assertEquals(401, owner.logoutDevice(UUID.randomUUID().toString()));
+            assertEquals(401, owner.send(path + "/logout-others", "").statusCode());
+            owner.signUp(phone);
+            second.loginOnAnotherDevice(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            String selected = second.currentDeviceId();
+            String account = owner.expected;
+            assertEquals(400, owner.logoutDevice(owner.currentDeviceId()));
+            assertEquals(400, owner.logoutDevice("invalid"));
+            assertEquals(404, owner.logoutDevice(other.currentDeviceId()));
+            assertEquals(404, other.logoutDevice(selected));
+            owner.expected = other.expected;
+            assertEquals(403, owner.send(path, null).statusCode());
+            assertEquals(403, owner.logoutDevice(selected));
+            assertEquals(403, owner.send(path + "/logout-others", "").statusCode());
+            owner.expected = account;
+            owner.csrf = null;
+            assertEquals(403, owner.logoutDevice(selected));
+            assertEquals(403, owner.send(path + "/logout-others", "").statusCode());
+            assertEquals(200, second.send(path, null).statusCode());
+            assertEquals(204, second.send("/auth/logout", "").statusCode());
+            assertEquals(1, mapper.readTree(owner.send(path, null).body()).size());
         }
     }
 

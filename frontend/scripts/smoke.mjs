@@ -7,6 +7,9 @@ import {
   getSession,
   getProfile,
   getLoginRecords,
+  getLoginDevices,
+  logoutDevice,
+  logoutOtherDevices,
   updateProfile,
   changePassword,
   changePhone,
@@ -88,6 +91,12 @@ const initialRecords = await getLoginRecords(a);
 assert.equal(initialRecords.length, 1);
 assert.ok(initialRecords[0].loginTime > 0 && initialRecords[0].ip && initialRecords[0].device);
 assert.deepEqual(await getLoginRecords(a), initialRecords);
+const [current] = await getLoginDevices(a);
+assert.ok(current.current && current.deviceId);
+assert.equal(current.loginTime, initialRecords[0].loginTime);
+await assert.rejects(logoutDevice(a, current.deviceId), { status: 400 });
+await logoutOtherDevices(a);
+assert.equal((await getLoginDevices(a))[0].deviceId, current.deviceId);
 assert.equal((await getProfile(a)).email, '');
 await updateProfile(a, { email: 'contact@example.org', nickname: '  简页测试  ' });
 assert.equal((await getProfile(a)).nickname, '简页测试');
@@ -117,6 +126,7 @@ const secondPhone = `138${suffix}`;
 const b = await registerTestAccount(secondPhone, password);
 assert.equal((await getLoginRecords(b)).length, 1);
 await assert.rejects(getLoginRecords(a), { status: 403 });
+await assert.rejects(getLoginDevices(a), { status: 403 });
 assert.equal((await start(b)).snapshot().docs.length, 0);
 await assert.rejects(resumeApi(b).read(original.id), { status: 404 });
 await assert.rejects(resumeApi(b).save({ ...original, trash: true }, 3), { status: 404 });
@@ -144,6 +154,10 @@ const loginCode = readSmsCode('login', phone);
 await assert.rejects(signInByCode(phone, wrong(loginCode)), { status: 422 });
 const returning = await signInByCode(phone, loginCode);
 const smsRecords = await getLoginRecords(returning);
+const devices = await getLoginDevices(returning);
+assert.equal(devices.length, 1);
+assert.notEqual(devices[0].deviceId, current.deviceId);
+await assert.rejects(logoutDevice(returning, current.deviceId), { status: 404 });
 assert.equal(smsRecords.length, 2);
 assert.deepEqual(smsRecords[1], initialRecords[0]);
 assert.equal(returning.user.id, a.user.id);
@@ -201,5 +215,5 @@ if (process.argv.includes('--test-cancellation')) {
   await signOut(rebound);
 }
 process.stdout.write(
-  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、登录记录、昵称和联系邮箱、改密、双码换号、简历读写、回收站和账号隔离。\n',
+  '联调通过，已覆盖注册、密码登录、验证码登录与防重用、登录记录、登录设备、昵称和联系邮箱、改密、双码换号、简历读写、回收站和账号隔离。\n',
 );
