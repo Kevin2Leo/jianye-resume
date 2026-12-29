@@ -7,6 +7,7 @@ import com.jianye.resume.entity.AccountDO;
 import com.jianye.resume.mapper.AccountMapper;
 import com.jianye.resume.mapper.LoginRecordMapper;
 import com.jianye.resume.security.LoginUser;
+import com.jianye.resume.service.IpLocationService;
 import com.jianye.resume.service.LoginRecordService;
 import com.jianye.resume.vo.LoginRecordVO;
 import org.springframework.stereotype.Service;
@@ -26,16 +27,20 @@ public class LoginRecordServiceImpl implements LoginRecordService {
 
     private final AccountMapper accountMapper;
     private final LoginRecordMapper recordMapper;
+    private final IpLocationService ipLocationService;
 
     /**
      * 初始化登录记录服务。
      *
      * @param accountMapper 账号持久层
      * @param recordMapper 登录记录持久层
+     * @param ipLocationService 登录 IP 归属地服务
      */
-    public LoginRecordServiceImpl(AccountMapper accountMapper, LoginRecordMapper recordMapper) {
+    public LoginRecordServiceImpl(AccountMapper accountMapper, LoginRecordMapper recordMapper,
+                                  IpLocationService ipLocationService) {
         this.accountMapper = accountMapper;
         this.recordMapper = recordMapper;
+        this.ipLocationService = ipLocationService;
     }
 
     /** {@inheritDoc} */
@@ -62,6 +67,10 @@ public class LoginRecordServiceImpl implements LoginRecordService {
     /** {@inheritDoc} */
     @Override
     public List<LoginRecordVO> listRecent(UUID accountId) {
-        return recordMapper.listRecent(accountId.toString(), RECORD_LIMIT);
+        // 查询时统一解析，升级前的记录也能展示归属地，登录事务无需等待解析。
+        return recordMapper.listRecent(accountId.toString(), RECORD_LIMIT).stream()
+                .map(row -> new LoginRecordVO(row.loginTime(), row.ip(),
+                        ipLocationService.locate(row.ip()), row.device()))
+                .toList();
     }
 }

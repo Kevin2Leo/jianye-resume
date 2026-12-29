@@ -32,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
@@ -83,6 +84,9 @@ class ResumeApiTest {
 
     @Autowired
     private LoginRecordService loginRecordService;
+
+    @Autowired
+    private SessionRegistry sessions;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String id = UUID.randomUUID().toString();
@@ -405,6 +409,7 @@ class ResumeApiTest {
             assertFalse(target.get("current").asBoolean());
             assertEquals("iOS · Safari", target.get("device").asString());
             assertEquals("127.0.0.1", target.get("ip").asString());
+            assertEquals("本机", target.get("ipLocation").asString());
             var records = mapper.readTree(owner.send("/account/login-records", null).body());
             assertEquals(records.get(0).get("loginTime"), target.get("loginTime"));
             assertTrue(target.get("lastActiveTime").asLong() >= target.get("loginTime").asLong());
@@ -492,8 +497,9 @@ class ResumeApiTest {
             assertEquals(422, mobile.loginByCode(phone, "111111"));
             var first = mapper.readTree(owner.send(path, null).body());
             assertEquals(1, first.size());
-            assertEquals(3, first.get(0).size());
+            assertEquals(4, first.get(0).size());
             assertEquals("127.0.0.1", first.get(0).get("ip").asString());
+            assertEquals("本机", first.get(0).get("ipLocation").asString());
             assertEquals("Windows · Edge", first.get(0).get("device").asString());
             assertTrue(first.get(0).get("loginTime").asLong() >= start);
             mobile.userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -506,6 +512,32 @@ class ResumeApiTest {
             assertEquals(first.get(0), recent.get(1));
             assertTrue(recent.get(0).get("loginTime").asLong() >= recent.get(1).get("loginTime").asLong());
             assertEquals(recent, mapper.readTree(owner.send(path, null).body()));
+        }
+    }
+
+    @Test
+    @DisplayName("按各自的登录 IP 解析历史记录和在线设备，查询设备不替代原登录地址")
+    void resolvesLocationsForPastAndActiveLogins() throws Exception {
+        String sessionId = UUID.randomUUID().toString();
+        try (var owner = new Browser()) {
+            owner.signUp(phone);
+            // 模拟已有的公网登录记录和另一个 IPv6 设备，实际查询来自本机。
+            jdbc.sql("INSERT INTO login_records (account_id, login_time, ip, device) VALUES (?, ?, ?, ?)")
+                    .params(owner.expected, 1L, "223.5.5.5", "Windows").update();
+            var remote = new LoginUser(UUID.fromString(owner.expected), phone, "");
+            assertTrue(loginRecordService.confirmLogin(remote, "240e:3b7:3272:d8d0:db09:c067:8d59:539e", null));
+            sessions.registerNewSession(sessionId, remote);
+
+            var records = mapper.readTree(owner.send("/account/login-records", null).body());
+            var devices = mapper.readTree(owner.send("/account/devices", null).body());
+            assertEquals("广东省 · 深圳市", records.get(0).get("ipLocation").asString());
+            assertEquals("浙江省 · 杭州市", records.get(1).get("ipLocation").asString());
+            assertEquals("本机", records.get(2).get("ipLocation").asString());
+            assertEquals("本机", devices.get(0).get("ipLocation").asString());
+            assertEquals(records.get(0).get("ipLocation"), devices.get(1).get("ipLocation"));
+            assertEquals(records.get(0).get("ip"), devices.get(1).get("ip"));
+        } finally {
+            sessions.removeSessionInformation(sessionId);
         }
     }
 
@@ -552,6 +584,7 @@ class ResumeApiTest {
             var records = mapper.readTree(owner.send(path, null).body());
             assertEquals(50, records.size());
             assertEquals("2001:db8::1", records.get(0).get("ip").asString());
+            assertEquals("未知", records.get(0).get("ipLocation").asString());
             assertEquals("未知设备", records.get(0).get("device").asString());
             assertEquals("192.0.2.2", records.get(49).get("ip").asString());
             assertEquals(50, jdbc.sql("SELECT COUNT(*) FROM login_records WHERE account_id = ?")

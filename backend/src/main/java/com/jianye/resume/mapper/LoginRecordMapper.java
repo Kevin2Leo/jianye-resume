@@ -2,7 +2,7 @@ package com.jianye.resume.mapper;
 
 import java.util.List;
 
-import com.jianye.resume.vo.LoginRecordVO;
+import com.jianye.resume.entity.LoginRecordDO;
 import org.apache.ibatis.annotations.Param;
 
 /**
@@ -31,7 +31,7 @@ public interface LoginRecordMapper {
      * @param limit 最大返回条数
      * @return 最近的成功登录
      */
-    List<LoginRecordVO> listRecent(@Param("accountId") String accountId, @Param("limit") int limit);
+    List<LoginRecordDO> listRecent(@Param("accountId") String accountId, @Param("limit") int limit);
 
     /**
      * 定位超出保留范围的最新一条记录。

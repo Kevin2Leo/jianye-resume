@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.security.LoginUser;
+import com.jianye.resume.service.IpLocationService;
 import com.jianye.resume.service.LoginDeviceService;
 import com.jianye.resume.vo.LoginDeviceVO;
 import org.springframework.security.core.session.SessionInformation;
@@ -23,14 +24,17 @@ import org.springframework.stereotype.Service;
 public class LoginDeviceServiceImpl implements LoginDeviceService {
 
     private final SessionRegistry sessions;
+    private final IpLocationService ipLocationService;
 
     /**
      * 初始化登录设备服务。
      *
      * @param sessions 密码登录和验证码登录共用的会话注册表
+     * @param ipLocationService 登录 IP 归属地服务
      */
-    public LoginDeviceServiceImpl(SessionRegistry sessions) {
+    public LoginDeviceServiceImpl(SessionRegistry sessions, IpLocationService ipLocationService) {
         this.sessions = sessions;
+        this.ipLocationService = ipLocationService;
     }
 
     /** {@inheritDoc} */
@@ -45,7 +49,7 @@ public class LoginDeviceServiceImpl implements LoginDeviceService {
             boolean current = currentSessionId.equals(session.getSessionId());
             long lastActiveTime = Math.max(device.loginTime(), session.getLastRequest().getTime());
             devices.add(new LoginDeviceVO(device.deviceId(), device.name(), device.ip(),
-                    device.loginTime(), lastActiveTime, current));
+                    ipLocationService.locate(device.ip()), device.loginTime(), lastActiveTime, current));
         }
         devices.sort(Comparator.comparing(LoginDeviceVO::current).reversed()
                 .thenComparing(Comparator.comparingLong(LoginDeviceVO::lastActiveTime).reversed()));

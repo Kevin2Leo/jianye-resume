@@ -6,7 +6,7 @@
         VALUES (#{accountId}, #{loginTime}, #{ip}, #{device})
     </insert>
 
-    <select id="listRecent" resultType="com.jianye.resume.vo.LoginRecordVO">
+    <select id="listRecent" resultType="com.jianye.resume.entity.LoginRecordDO">
         SELECT login_time, ip, device
         FROM login_records
         WHERE account_id = #{accountId}
