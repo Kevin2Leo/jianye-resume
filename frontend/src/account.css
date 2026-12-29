@@ -446,7 +446,10 @@
   font-size: 14px;
   margin-bottom: 5px;
 }
-.login-device span {
+.login-address {
+  display: grid;
+  grid-template-columns: 4.25em minmax(0, 1fr);
+  gap: 5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -462,6 +465,11 @@
 .login-records p {
   padding: 30px 0;
   text-align: center;
+}
+.login-records .login-location-note {
+  padding: 0 0 10px;
+  line-height: 1.65;
+  text-align: left;
 }
 .login-records [role='alert'] {
   color: #ac3333;
@@ -500,10 +508,12 @@
 .device-details strong {
   margin-bottom: 2px;
 }
-.device-details time,
-.device-details bdi {
-  margin-left: 5px;
+.login-address bdi,
+.device-details time {
   color: #304541;
+}
+.device-details time {
+  margin-left: 5px;
 }
 .device-current,
 .device-logout {

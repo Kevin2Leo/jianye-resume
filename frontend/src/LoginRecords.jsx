@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { getLoginRecords } from './api.js';
 import { IconButton } from './IconButton.jsx';
-import { DeviceIcon, DeviceTime } from './LoginDeviceInfo.jsx';
+import { DeviceIcon, DeviceTime, LoginAddress } from './LoginDeviceInfo.jsx';
 
 /** @import { EndSession, LoginRecord, Session } from './types' */
 
@@ -13,15 +13,13 @@ const pageSize = 4;
  * @param {{record: LoginRecord}} props 单次登录的设备、地址和时间。
  */
 function LoginRecordRow({ record }) {
-  const { loginTime, device, ip } = record;
+  const { loginTime, device } = record;
   return (
     <li>
       <DeviceIcon device={device} />
       <div className="login-device">
         <strong>{device}</strong>
-        <span>
-          登录 IP <bdi>{ip}</bdi>
-        </span>
+        <LoginAddress record={record} />
       </div>
       <DeviceTime label="登录时间" value={loginTime} />
     </li>
@@ -83,11 +81,14 @@ export function LoginRecords({ session, endSession }) {
       {failed && <p role="alert">加载失败，请检查网络后重试。</p>}
       {records?.length === 0 && <p role="status">暂无登录记录</p>}
       {records?.length > 0 && (
-        <ol start={start + 1}>
-          {records.slice(start, start + pageSize).map((record, index) => (
-            <LoginRecordRow key={`${record.loginTime}-${start + index}`} record={record} />
-          ))}
-        </ol>
+        <>
+          <ol start={start + 1}>
+            {records.slice(start, start + pageSize).map((record, index) => (
+              <LoginRecordRow key={`${record.loginTime}-${start + index}`} record={record} />
+            ))}
+          </ol>
+          <p className="login-location-note">IP 归属地由登录时的网络出口估算，仅供参考。</p>
+        </>
       )}
       {pages > 1 && (
         <div className="login-records-pages">

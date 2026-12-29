@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { getLoginDevices, logoutDevice, logoutOtherDevices } from './api.js';
 import { Dialog } from './Dialog.jsx';
-import { DeviceIcon, DeviceTime } from './LoginDeviceInfo.jsx';
+import { DeviceIcon, DeviceTime, LoginAddress } from './LoginDeviceInfo.jsx';
 
 /** @import { LoginDevice, Session, EndSession } from './types' */
 
@@ -14,9 +14,7 @@ function DeviceDetails({ device, showActivity = true }) {
   return (
     <div className="device-details">
       <strong>{device.device}</strong>
-      <span>
-        登录 IP <bdi>{device.ip}</bdi>
-      </span>
+      <LoginAddress record={device} />
       <span>
         登录时间 <DeviceTime label="登录时间" value={device.loginTime} />
       </span>
@@ -151,7 +149,7 @@ export function LoginDevices({ session, endSession, busy, setBusy }) {
               </li>
             ))}
           </ul>
-          <p>同一浏览器中共享登录状态的标签页只算一台设备。</p>
+          <p>IP 归属地仅供参考。共享登录状态的标签页只算一台设备。</p>
           {hasOthers && (
             <button
               type="button"

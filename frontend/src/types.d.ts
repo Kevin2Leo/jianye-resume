@@ -49,6 +49,8 @@ export interface AccountProfile {
 export interface LoginRecord {
   loginTime: number;
   ip: string;
+  /** 登录 IP 对应的省市，或本机、内网、未知等提示。 */
+  ipLocation: string;
   device: string;
 }
 

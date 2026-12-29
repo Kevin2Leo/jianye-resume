@@ -99,18 +99,26 @@ docker compose exec redis redis-cli HGET jianye:local:register:13800000000 code
 打开右上角账号菜单，选择「个人信息 → 登录记录」。页面按登录顺序从新到旧展示，时间使用当前浏览器的本地时区。每页 4 条，点击「刷新」可重新获取最新记录。
 
 - 密码登录和验证码登录成功后各记录一次。注册后自动登录也计入，登录失败、页面刷新和查询记录不计入。
-- 登录 IP 取自服务端接收请求的连接地址。本机通过 Vite 代理访问时一般显示 `127.0.0.1`。服务端不直接读取客户端提供的 `X-Forwarded-For`，前置代理可能使页面显示代理地址。
+- 登录 IP 取自服务端接收请求的连接地址。服务端不直接读取客户端提供的 `X-Forwarded-For`。若有反向代理且未配置可信的来源地址转发，记录的是代理地址。
+- 「IP 归属地」根据登录时的网络出口估算。公网地址尽量显示省、市，例如「广东省 · 深圳市」。直辖市只显示一次，缺少城市时仅显示能确认的地区。本机通过 Vite 访问通常显示 `127.0.0.1` 和「本机」，私有地址显示「内网」，保留地址或查询失败显示「未知」。移动网络、代理和 VPN 可能使结果与实际位置不同。
+- 两个列表查询时都使用同一份离线库。旧记录无需迁移，更新地址库后结果可能变化。服务端不向第三方发送登录 IP，不保存额外的定位数据。
 - 登录设备根据浏览器的 User-Agent 判断系统与浏览器，无法识别时显示「未知设备」。设备名称仅供参考，不保存原始请求头、会话标识或验证码。
 - [Flyway V5](backend/src/main/resources/db/migration/V5__login_records.sql) 新建 `login_records` 表。从升级后的首次登录开始，每个账号仅保留最近 50 条成功记录。换绑手机号后保留原账号记录，注销账号时一并删除。
 
 #### 管理登录设备
 
-打开右上角账号菜单，选择「个人信息 → 登录设备」。当前设备显示在首位，其余设备按最近活动时间倒序排列。可查看系统和浏览器、登录 IP、登录时间与最近活动时间。点击「刷新」可重新查询。
+打开右上角账号菜单，选择「个人信息 → 登录设备」。当前设备显示在首位，其余设备按最近活动时间倒序排列。可查看系统和浏览器、登录 IP、IP 归属地、登录时间与最近活动时间。点击「刷新」可重新查询。单台设备的退出确认框也会显示登录时的 IP 和归属地。
 
 - 在线设备按仍有效的登录会话统计。同一浏览器共享登录状态的多个标签页只显示一次。不同浏览器或无痕窗口即使名称和 IP 相同，也能分别管理。最近活动时间取自服务端收到的请求。
 - 点击某台设备旁的「退出登录」，核对设备和登录时间后点击「确认退出」。也可以选择「退出所有其他设备」并确认。这两种操作均保留当前会话。如需退出当前设备，请使用右上角账号菜单。
 - 确认后服务端将目标会话标记为失效。对方下次访问接口、切回页面或刷新时需要重新登录。离线页面无法收到即时通知。已保存的简历和历史登录记录不受影响。
 - 密码登录和验证码登录共用单实例 Spring Security 会话注册表。每次登录生成独立的随机设备标识，不向浏览器返回其他设备的会话 ID。设备列表随登录、退出和会话超时变化，后端重启后需要重新登录，无需新增数据库表。
+
+#### 更新离线 IP 库
+
+后端使用 [ip2region Java 客户端](https://github.com/lionsoul2014/ip2region/tree/e31db9f94e883f7c3e6bfa1da5215a7e002d0704/binding/java) 和[同一项目的 IPv4、IPv6 数据](https://github.com/lionsoul2014/ip2region/tree/e31db9f94e883f7c3e6bfa1da5215a7e002d0704/data)。[资源目录](backend/src/main/resources/ip2region) 包含原始 XDB 文件的 gzip 压缩包和[上游许可](backend/src/main/resources/ip2region/LICENSE.md)。两份数据共约 11.2 MiB，启动时解压到共享内存中，运行时无需网络或额外服务。
+
+更新时选择上游固定版本，核对字段顺序为国家、省、市、运营商、国家代码。将 `ip2region_v4.xdb` 和 `ip2region_v6.xdb` 各自用 `gzip -n -6` 压缩，替换资源目录中的同名 `.gz` 文件，同步更新来源链接及许可，运行后端测试并重新打包。若样例 IP 的归属地发生变化，需按新数据核实测试预期。
 
 ### 4. 验证码登录（本地模拟短信）
 
@@ -228,8 +236,8 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 | POST | `/api/auth/password-reset` | 匿名会话提交 `{phone, code, newPassword, confirmPassword}`。成功 204，输入无效 400，验证码错误或失效 422，并发更新冲突 409，服务不可用 503 |
 | GET | `/api/account/profile` | 传入 `X-Jianye-Account`，读取本人的 `email`、`nickname` 和 `avatar`，未设置的昵称和头像省略 |
 | PUT | `/api/account/profile` | 携带账号标识和防跨站请求令牌，提交 `{email, nickname?, avatar?}`。昵称和头像省略时保留原值，空字符串表示清除。头像须为正方形 JPEG 数据地址，边长不超过 256 像素，解码前的 JPEG 文件不超过 128 KiB。成功 204，参数无效 400 |
-| GET | `/api/account/login-records` | 传入 `X-Jianye-Account` 核对当前登录身份，返回本人最近 50 次成功登录的数组。每项包含 `loginTime`（Unix 毫秒）、`ip`、`device`。未登录 401，账号不匹配 403 |
-| GET | `/api/account/devices` | 携带 `X-Jianye-Account` 查询本账号有效会话，返回 `deviceId`、`current`、`device`、`ip`、`loginTime` 和 `lastActiveTime`，时间单位为 Unix 毫秒 |
+| GET | `/api/account/login-records` | 传入 `X-Jianye-Account` 核对当前登录身份，返回本人最近 50 次成功登录的数组。每项包含 `loginTime`（Unix 毫秒）、`ip`、`ipLocation`（归属地文本）、`device`。未登录 401，账号不匹配 403 |
+| GET | `/api/account/devices` | 携带 `X-Jianye-Account` 查询本账号有效会话，返回 `deviceId`、`current`、`device`、`ip`、`ipLocation`（归属地文本）、`loginTime` 和 `lastActiveTime`，时间单位为 Unix 毫秒 |
 | POST | `/api/account/devices/{deviceId}/logout` | 携带账号标识和防跨站请求令牌，退出指定的其他设备。成功 204，目标是当前会话或标识格式错误 400，设备不存在、已退出或属于其他账号 404 |
 | POST | `/api/account/devices/logout-others` | 携带账号标识和防跨站请求令牌，保留当前设备并退出本账号所有其他设备。成功 204 |
 | POST | `/api/account/phone/code` | 已登录会话提交 `{newPhone, target}`，`OLD` 发给当前账号的原手机号，`NEW` 发给待绑定号码。受理 204，格式错误或与原号相同 400，号码已占用 409，超出频率 429，服务不可用 503 |
