@@ -1,5 +1,7 @@
 package com.jianye.resume.controller;
 
+import java.io.IOException;
+
 import com.jianye.resume.dto.LoginCodeDTO;
 import com.jianye.resume.dto.SmsLoginDTO;
 import com.jianye.resume.security.LoginUser;
@@ -57,10 +59,11 @@ public class SmsLoginController {
      * @param values 手机号和登录验证码
      * @param request 当前请求
      * @param response 登录响应
+     * @throws IOException 登录提醒写入响应失败
      */
     @PostMapping("/sms")
     public void login(@RequestBody @Valid SmsLoginDTO values, HttpServletRequest request,
-                      HttpServletResponse response) {
+                      HttpServletResponse response) throws IOException {
         LoginUser user = accountService.authenticateByCode(values.phone(), values.code());
         loginSession.start(user, request, response);
     }

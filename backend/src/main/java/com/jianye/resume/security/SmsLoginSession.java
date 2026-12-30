@@ -1,5 +1,6 @@
 package com.jianye.resume.security;
 
+import java.io.IOException;
 import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,8 +54,9 @@ public class SmsLoginSession {
      * @param user 服务层已认证的账号
      * @param request 当前登录请求
      * @param response 用于更新会话 Cookie 的响应
+     * @throws IOException 登录提醒写入响应失败
      */
-    public void start(LoginUser user, HttpServletRequest request, HttpServletResponse response) {
+    public void start(LoginUser user, HttpServletRequest request, HttpServletResponse response) throws IOException {
         var authentication = new PreAuthenticatedAuthenticationToken(user, null, user.getAuthorities());
         strategy.onAuthentication(authentication, request, response);
         var context = SecurityContextHolder.createEmptyContext();

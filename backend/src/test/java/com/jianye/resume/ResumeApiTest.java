@@ -20,6 +20,7 @@ import javax.imageio.ImageIO;
 
 import com.jianye.resume.cache.LocalSmsInbox;
 import com.jianye.resume.dto.CancelAccountDTO;
+import com.jianye.resume.security.LoginSuccessHandler;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.AccountCancellationService;
 import com.jianye.resume.service.LoginRecordService;
@@ -32,7 +33,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
@@ -84,6 +88,9 @@ class ResumeApiTest {
 
     @Autowired
     private LoginRecordService loginRecordService;
+
+    @Autowired
+    private LoginSuccessHandler loginSuccessHandler;
 
     @Autowired
     private SessionRegistry sessions;
@@ -525,7 +532,11 @@ class ResumeApiTest {
             jdbc.sql("INSERT INTO login_records (account_id, login_time, ip, device) VALUES (?, ?, ?, ?)")
                     .params(owner.expected, 1L, "223.5.5.5", "Windows").update();
             var remote = new LoginUser(UUID.fromString(owner.expected), phone, "");
-            assertTrue(loginRecordService.confirmLogin(remote, "240e:3b7:3272:d8d0:db09:c067:8d59:539e", null));
+            var login = loginRecordService.confirmLogin(remote, "240e:3b7:3272:d8d0:db09:c067:8d59:539e", null);
+            assertTrue(login.confirmed());
+            assertEquals("浙江省 · 杭州市", login.alert().previousLocation());
+            assertEquals(1L, login.alert().previousLoginTime());
+            assertEquals("广东省 · 深圳市", login.alert().currentLocation());
             sessions.registerNewSession(sessionId, remote);
 
             var records = mapper.readTree(owner.send("/account/login-records", null).body());
@@ -539,6 +550,55 @@ class ResumeApiTest {
         } finally {
             sessions.removeSessionInformation(sessionId);
         }
+    }
+
+    @Test
+    @DisplayName("仅向异地登录的请求返回两次省市和时间，同城更换 IP、刷新或其他账号登录无提醒")
+    void alertsOnlyForDifferentKnownLoginCities() throws Exception {
+        try (var owner = new Browser(); var other = new Browser()) {
+            owner.signUp(phone);
+            assertEquals(204, completeLogin(owner.expected, "113.92.157.29").getStatus());
+            assertEquals(204, completeLogin(owner.expected, "240e:3b7:3272:d8d0:db09:c067:8d59:539e").getStatus());
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            var response = completeLogin(owner.expected, "223.5.5.5");
+            assertEquals(200, response.getStatus());
+            var alert = mapper.readTree(response.getContentAsByteArray());
+            assertEquals(5, alert.size());
+            assertEquals(owner.expected, alert.get("accountId").asString());
+            assertEquals("广东省 · 深圳市", alert.get("previousLocation").asString());
+            assertEquals("浙江省 · 杭州市", alert.get("currentLocation").asString());
+            var records = loginRecordService.listRecent(UUID.fromString(owner.expected));
+            assertEquals(records.get(0).loginTime(), alert.get("currentLoginTime").asLong());
+            assertEquals(records.get(1).loginTime(), alert.get("previousLoginTime").asLong());
+            assertFalse(owner.session().contains("previousLocation"));
+            assertFalse(other.session().contains("previousLocation"));
+            assertEquals(204, completeLogin(owner.expected, "223.5.5.5").getStatus());
+        }
+    }
+
+    @Test
+    @DisplayName("上次城市未知时不跳过该次登录，下一次可定位的登录重新建立比较基准")
+    void skipsComparisonAcrossUnlocatableLogin() throws Exception {
+        try (var owner = new Browser()) {
+            owner.signUp(phone);
+            assertEquals(204, completeLogin(owner.expected, "223.5.5.5").getStatus());
+            assertEquals(204, completeLogin(owner.expected, "192.168.1.1").getStatus());
+            assertEquals(204, completeLogin(owner.expected, "180.76.76.76").getStatus());
+            var response = completeLogin(owner.expected, "113.92.157.29");
+            assertEquals(200, response.getStatus());
+            assertEquals("北京市", mapper.readTree(response.getContentAsByteArray()).get("previousLocation").asString());
+        }
+    }
+
+    /** 直接设置测试容器的连接地址，生产代码仍只使用服务端获取的 IP。 */
+    private MockHttpServletResponse completeLogin(String accountId, String ip) throws Exception {
+        var request = new MockHttpServletRequest();
+        request.setRemoteAddr(ip);
+        var response = new MockHttpServletResponse();
+        var user = new LoginUser(UUID.fromString(accountId), phone, "");
+        var auth = new PreAuthenticatedAuthenticationToken(user, null, user.getAuthorities());
+        loginSuccessHandler.onAuthenticationSuccess(request, response, auth);
+        return response;
     }
 
     @Test
@@ -573,14 +633,14 @@ class ResumeApiTest {
             other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
             UUID ownerId = UUID.fromString(owner.expected);
             var stale = new LoginUser(ownerId, "13800000000", "");
-            assertFalse(loginRecordService.confirmLogin(stale, "127.0.0.1", null));
+            assertFalse(loginRecordService.confirmLogin(stale, "127.0.0.1", null).confirmed());
             assertEquals(1, loginRecordService.listRecent(ownerId).size());
             for (int index = 1; index <= 50; index++) {
                 jdbc.sql("INSERT INTO login_records (account_id, login_time, ip, device) VALUES (?, ?, ?, ?)")
                         .params(owner.expected, 1L, "192.0.2." + index, "Windows").update();
             }
             var user = new LoginUser(ownerId, phone, "");
-            assertTrue(loginRecordService.confirmLogin(user, "2001:db8::1", null));
+            assertTrue(loginRecordService.confirmLogin(user, "2001:db8::1", null).confirmed());
             var records = mapper.readTree(owner.send(path, null).body());
             assertEquals(50, records.size());
             assertEquals("2001:db8::1", records.get(0).get("ip").asString());
