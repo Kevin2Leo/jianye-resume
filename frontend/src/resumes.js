@@ -68,11 +68,13 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
   let disposed = false;
   let connected = false;
   let timer;
+  // 备注输入框只在本次浏览列表时保持打开，不随草稿恢复。
+  let noteId = '';
 
   /** @type {Promise<void> | null} */
   let running = null;
   const listeners = new Set();
-  let snapshot = { ...state, status: '正在连接', localSaved: writable };
+  let snapshot = { ...state, noteId, status: '正在连接', localSaved: writable };
 
   function saveDrafts() {
     if (!writable) {
@@ -94,7 +96,7 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
     if (disposed) {
       return;
     }
-    snapshot = { ...state, status, localSaved: saveDrafts() };
+    snapshot = { ...state, noteId, status, localSaved: saveDrafts() };
     listeners.forEach((listener) => listener());
   }
 
@@ -143,7 +145,13 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
       docs.set(document.id, document);
       revisions[document.id] = revision;
     }
-    state = { ...state, docs: [...docs.values()], revisions };
+    const list = [...docs.values()];
+    state = {
+      ...state,
+      docs: list,
+      revisions,
+      current: state.current ?? list.find((doc) => !doc.trash)?.id,
+    };
     connected = true;
   }
 
@@ -163,9 +171,14 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
       title: `${latest.title.slice(0, 90)}（冲突副本）`,
       trash: false,
     };
+    // 取回原件后再判断用户正在编辑哪一份，避免切走后被后台冲突拉回。
+    if (noteId === id) {
+      noteId = copy.id;
+    }
     state = {
       ...state,
       conflict: true,
+      current: state.current === id ? copy.id : state.current,
       docs: [copy, ...state.docs.map((doc) => (doc.id === id ? remote.document : doc))],
       pending: [...state.pending.filter((key) => key !== id), copy.id],
       revisions: { ...state.revisions, [id]: remote.revision },
@@ -267,7 +280,12 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
     snapshot: () => snapshot,
     updateDocs,
     remember(current, library) {
+      noteId = '';
       state = { ...state, current, library };
+      publish(snapshot.status);
+    },
+    editNote(id) {
+      noteId = id;
       publish(snapshot.status);
     },
     acknowledge() {

@@ -37,16 +37,19 @@ const panels = [
  * @param {WorkspaceProps} props 会话、简历存储和退出回调。
  */
 export function App({ store, session, endSession }) {
-  const { docs, status, localSaved, conflict } = useSyncExternalStore(
-    store.subscribe,
-    store.snapshot,
-  );
+  const {
+    docs,
+    current,
+    library: showLibrary,
+    noteId,
+    status,
+    localSaved,
+    conflict,
+  } = useSyncExternalStore(store.subscribe, store.snapshot);
   const setDocs = store.updateDocs;
-  const [current, setCurrent] = useState(
-    () => store.snapshot().current ?? docs.find((item) => !item.trash)?.id,
-  );
   const doc = docs.find((item) => item.id === current && !item.trash);
-  const [library, setLibrary] = useState(!doc || Boolean(store.snapshot().library));
+  const library = !doc || Boolean(showLibrary);
+  const setLibrary = (visible) => store.remember(current, visible);
   const [mode, setMode] = useState('内容');
   const [open, setOpen] = useState('basic');
   const [preview, setPreview] = useState(false);
@@ -55,7 +58,7 @@ export function App({ store, session, endSession }) {
   const [toast, setToast] = useState('');
 
   const timer = useRef(/** @type {number | undefined} */ (undefined));
-  const { canUndo, canRedo, change, step, clearHistory } = useEditHistory(doc, setDocs, conflict);
+  const { canUndo, canRedo, change, step } = useEditHistory(doc, setDocs);
 
   /** @type {Notify} */
   const notify = (text) => {
@@ -64,16 +67,13 @@ export function App({ store, session, endSession }) {
     timer.current = window.setTimeout(() => setToast(''), 3500);
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  useEffect(() => store.remember(current, library), [store, current, library]);
 
   /** @type {ChooseResume} */
   const choose = (next, add = false) => {
     if (add) {
       setDocs((old) => [next, ...old]);
     }
-    setCurrent(next.id);
-    setLibrary(false);
-    clearHistory();
+    store.remember(next.id, false);
     setMode('内容');
     setOpen('basic');
     setPreview(false);
@@ -233,7 +233,7 @@ export function App({ store, session, endSession }) {
             </button>
           </>
         )}
-        {(library || !doc) && (
+        {library && (
           <>
             <span className="space" />
             {syncStatus}
@@ -263,8 +263,15 @@ export function App({ store, session, endSession }) {
           </button>
         </div>
       )}
-      {library || !doc ? (
-        <Library docs={docs} setDocs={setDocs} choose={choose} notify={notify} />
+      {library ? (
+        <Library
+          docs={docs}
+          setDocs={setDocs}
+          noteId={noteId}
+          editNote={store.editNote}
+          choose={choose}
+          notify={notify}
+        />
       ) : (
         <main className={preview ? 'workspace preview' : 'workspace'}>
           {!preview && (

@@ -35,14 +35,15 @@ function backup(doc) {
  * @param {{
  *   docs: Resume[],
  *   setDocs: LibraryStore['updateDocs'],
+ *   noteId: string,
+ *   editNote: LibraryStore['editNote'],
  *   choose: ChooseResume,
  *   notify: Notify
  * }} props 简历列表和操作。
  */
-export function Library({ docs, setDocs, choose, notify }) {
+export function Library({ docs, setDocs, noteId, editNote, choose, notify }) {
   const [trash, setTrash] = useState(false);
   const [query, setQuery] = useState('');
-  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef(null);
   const list = useMemo(() => filterResumes(docs, trash, query), [docs, trash, query]);
@@ -93,7 +94,7 @@ export function Library({ docs, setDocs, choose, notify }) {
             onClick={() => {
               setTrash(!trash);
               setQuery('');
-              setNote('');
+              editNote('');
             }}
           >
             {trash ? <ArrowLeft /> : <Trash2 />}
@@ -184,7 +185,7 @@ export function Library({ docs, setDocs, choose, notify }) {
                   <IconButton
                     icon={StickyNote}
                     label="备注"
-                    onClick={() => setNote(note === resume.id ? '' : resume.id)}
+                    onClick={() => editNote(noteId === resume.id ? '' : resume.id)}
                   />
                   <IconButton
                     icon={Copy}
@@ -220,7 +221,7 @@ export function Library({ docs, setDocs, choose, notify }) {
                 </>
               )}
             </div>
-            {note === resume.id && !trash && (
+            {noteId === resume.id && !trash && (
               <input
                 autoFocus
                 aria-label="添加备注"
@@ -230,7 +231,7 @@ export function Library({ docs, setDocs, choose, notify }) {
                 onChange={(event) => patch(resume, { note: event.target.value })}
                 onKeyDown={(event) => {
                   if (!event.nativeEvent.isComposing && event.key === 'Enter') {
-                    setNote('');
+                    editNote('');
                   }
                 }}
               />

@@ -1,28 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 /** @import { Resume, LibraryStore, EditResume } from './types' */
 const historyLimit = 60;
 
 /**
- * 只保存当前简历的不可变快照。发生版本冲突后清空历史，防止撤销覆盖服务器版本。
  * @param {Resume | undefined} doc 当前打开的简历，列表页可能没有选中项。
  * @param {LibraryStore['updateDocs']} setDocs 将新的快照交给同步队列。
- * @param {boolean} conflict 是否存在尚未处理的版本冲突。
  * @returns 编辑方法及撤销、重做按钮的可用状态。
  */
-export function useEditHistory(doc, setDocs, conflict) {
+export function useEditHistory(doc, setDocs) {
   const [undo, setUndo] = useState(/** @type {Resume[]} */ ([]));
   const [redo, setRedo] = useState(/** @type {Resume[]} */ ([]));
 
-  function clearHistory() {
+  // 切换到副本时隔离原件的历史，其他简历的后台冲突不影响当前编辑。
+  useLayoutEffect(() => {
     setUndo([]);
     setRedo([]);
-  }
-  useEffect(() => {
-    if (conflict) {
-      clearHistory();
-    }
-  }, [conflict]);
+  }, [doc?.id]);
 
   function replace(next) {
     const updated = { ...next, updated: Date.now() };
@@ -52,5 +46,5 @@ export function useEditHistory(doc, setDocs, conflict) {
     }
     replace(previous);
   }
-  return { canUndo: undo.length > 0, canRedo: redo.length > 0, change, step, clearHistory };
+  return { canUndo: undo.length > 0, canRedo: redo.length > 0, change, step };
 }

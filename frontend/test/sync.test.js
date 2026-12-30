@@ -123,6 +123,75 @@ test('版本冲突时另存本地副本，保留服务器原件', async () => {
   assert.equal(lib.snapshot().conflict, true);
 });
 
+test('当前简历发生冲突后，续写和刷新都停留在本地副本', async () => {
+  const storage = memory();
+  const server = mockServer();
+  const original = create(true);
+  await server.save(original, 0);
+  const lib = createLibrary(storage, server, 'first');
+  await lib.sync();
+  assert.equal(lib.snapshot().current, original.id);
+
+  await server.save({ ...original, title: '另一窗口的原件' }, 1);
+  lib.updateDocs(([doc]) => [{ ...doc, title: '我的修改' }]);
+  await lib.sync();
+  const { current } = lib.snapshot();
+  assert.notEqual(current, original.id);
+  assert.equal(server.rows.get(current).document.title, '我的修改（冲突副本）');
+
+  lib.updateDocs((docs) => {
+    return docs.map((doc) => (doc.id === current ? { ...doc, title: '继续编辑' } : doc));
+  });
+  await lib.sync();
+  lib.dispose();
+  const restored = createLibrary(storage, server, 'first');
+  await restored.sync();
+  assert.equal(restored.snapshot().current, current);
+  assert.equal(server.rows.get(current).document.title, '继续编辑');
+  assert.equal(server.rows.get(original.id).document.title, '另一窗口的原件');
+  assert.equal(server.rows.get(original.id).revision, 2);
+});
+
+test('读取冲突原件期间切换简历，后台生成副本不改变当前选择', async () => {
+  const server = mockServer();
+  const lib = await withDocument(memory(), server);
+  const [original] = lib.snapshot().docs;
+  const other = create();
+  lib.remember(original.id, false);
+  await server.save({ ...original, title: '远端' }, 1);
+  const { read } = server;
+  server.read = async (id) => {
+    lib.remember(other.id, false);
+    return read(id);
+  };
+  lib.updateDocs(() => [{ ...original, title: '本地' }, other]);
+  await lib.sync();
+  assert.equal(lib.snapshot().current, other.id);
+  assert.equal(lib.snapshot().library, false);
+  assert.equal(server.rows.size, 3);
+  assert.equal(server.rows.get(original.id).document.title, '远端');
+});
+
+test('列表中的备注输入框跟随冲突副本，返回编辑仍指向原先选中的其他简历', async () => {
+  const server = mockServer();
+  const lib = await withDocument(memory(), server);
+  const [original] = lib.snapshot().docs;
+  const other = create();
+  lib.remember(other.id, true);
+  lib.editNote(original.id);
+  await server.save({ ...original, note: '另一窗口的备注' }, 1);
+  lib.updateDocs(() => [{ ...original, note: '本地备注' }, other]);
+  await lib.sync();
+  const { current, noteId, library } = lib.snapshot();
+  assert.equal(library, true);
+  assert.equal(current, other.id);
+  assert.notEqual(noteId, original.id);
+  assert.equal(server.rows.get(noteId).document.note, '本地备注');
+  assert.equal(server.rows.get(original.id).document.note, '另一窗口的备注');
+  lib.remember(current, false);
+  assert.equal(lib.snapshot().noteId, '');
+});
+
 test('单份简历不符合要求时继续保存其余简历', async () => {
   const server = mockServer();
   const lib = await withDocument(memory(), server);
