@@ -30,7 +30,9 @@ import org.springframework.stereotype.Service;
 public class IpLocationServiceImpl implements IpLocationService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(IpLocationServiceImpl.class);
-    private static final String UNKNOWN = "未知";
+    private static final Location UNKNOWN = new Location("未知", "", "", "");
+    private static final Location LOOPBACK = new Location("本机", "", "", "");
+    private static final Location PRIVATE_NETWORK = new Location("内网", "", "", "");
     private static final int CACHE_SLICE_BYTES = 1024 * 1024;
 
     private final Ip2Region database;
@@ -48,30 +50,30 @@ public class IpLocationServiceImpl implements IpLocationService {
 
     /** {@inheritDoc} */
     @Override
-    public String locate(String ip) {
+    public Location resolve(String ip) {
         // 只解析地址字面量，避免异常历史数据触发 DNS 查询。
-        byte[] bytes = ip == null ? null : NetUtil.createByteArrayFromIpAddressString(ip);
-        if (bytes == null) {
-            return UNKNOWN;
-        }
         try {
+            byte[] bytes = ip == null ? null : NetUtil.createByteArrayFromIpAddressString(ip);
+            if (bytes == null) {
+                return UNKNOWN;
+            }
             // getByAddress 同时将 IPv4 映射的 IPv6 地址还原为 IPv4。
             InetAddress address = InetAddress.getByAddress(bytes);
             if (address.isLoopbackAddress()) {
-                return "本机";
+                return LOOPBACK;
             }
             if (address.isSiteLocalAddress() || address.isLinkLocalAddress() || isPrivateRange(address.getAddress())) {
-                return "内网";
+                return PRIVATE_NETWORK;
             }
             if (database == null || address.isAnyLocalAddress() || address.isMulticastAddress()) {
                 return UNKNOWN;
             }
-            return format(database.search(address.getAddress()));
+            return parse(database.search(address.getAddress()));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return UNKNOWN;
         } catch (IOException | InetAddressException | RuntimeException ex) {
-            // 归属地异常不能影响登录记录加载或设备退出，不记录原始地址。
+            // 归属地异常不能影响登录和设备管理，不记录原始地址。
             LOGGER.warn("离线 IP 归属地查询失败，异常类型为 {}", ex.getClass().getSimpleName());
             return UNKNOWN;
         }
@@ -84,7 +86,7 @@ public class IpLocationServiceImpl implements IpLocationService {
     }
 
     /** 当前库的字段顺序为国家、省、市、运营商和国家代码。直辖市去重，缺失的层级不补猜。 */
-    static String format(String region) {
+    static Location parse(String region) {
         if (region == null || region.isBlank()) {
             return UNKNOWN;
         }
@@ -92,17 +94,22 @@ public class IpLocationServiceImpl implements IpLocationService {
         if (fields.length != 5 || "Reserved".equals(fields[0])) {
             return UNKNOWN;
         }
-        String area = Stream.of(fields[1], fields[2]).filter(IpLocationServiceImpl::isKnown)
+        String country = normalize(fields[0]);
+        String province = normalize(fields[1]);
+        String city = normalize(fields[2]);
+        String area = Stream.of(province, city).filter(name -> !name.isEmpty())
                 .distinct().collect(Collectors.joining(" · "));
-        String country = fields[0];
         if (area.isEmpty()) {
-            return isKnown(country) ? country : UNKNOWN;
+            return country.isEmpty() ? UNKNOWN : new Location(country, country, "", "");
         }
-        return "CN".equals(fields[4]) || !isKnown(country) ? area : country + " · " + area;
+        String displayName = "CN".equals(fields[4]) || country.isEmpty() ? area : country + " · " + area;
+        return new Location(displayName, country, province, city);
     }
 
-    private static boolean isKnown(String name) {
-        return !name.isBlank() && !"0".equals(name) && !"Unknown".equalsIgnoreCase(name);
+    private static String normalize(String name) {
+        String value = name.strip();
+        return "0".equals(value) || "Unknown".equalsIgnoreCase(value) || "Reserved".equalsIgnoreCase(value)
+                ? "" : value;
     }
 
     /** 两个地址库分别加载，单个文件缺失或损坏不影响另一种地址。 */
