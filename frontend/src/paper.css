@@ -10,6 +10,7 @@
   width: 794px;
   background: white;
 }
+/* 打印期间同步结果也可能触发重新分页，测量层始终参与布局且不显示。 */
 .measure {
   position: fixed;
   top: 0;
@@ -257,7 +258,6 @@
   nav,
   aside,
   .tools,
-  .measure,
   .toast,
   .warning,
   .dialog,

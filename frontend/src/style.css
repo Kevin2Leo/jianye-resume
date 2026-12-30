@@ -780,11 +780,19 @@ input[type='range'] {
     gap: 10px;
   }
 }
+@media screen and (max-width: 900px) {
+  /* 窄屏编辑时保留 A4 测量层的布局，直接导出 PDF 也能取得真实行高。 */
+  .workspace:not(.preview) .canvas {
+    flex: none;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+}
 @media (max-width: 900px) {
   :root {
     --top: 60px;
   }
-  .workspace:not(.preview) .canvas,
   .top .divider,
   .logo,
   .crumb {
