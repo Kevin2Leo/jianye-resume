@@ -1,3 +1,5 @@
+import { resumePayload } from './resume-payload.js';
+
 /** @import { AccountProfile, LoginCityAlert, LoginDevice, LoginRecord, Session } from './types' */
 
 const requestTimeoutMs = 10000;
@@ -272,7 +274,7 @@ export function resumeApi(session, signal) {
         session,
         signal,
         method: 'PUT',
-        body: { document: { ...document, trash: !!document.trash }, baseRevision },
+        body: { document: resumePayload(document), baseRevision },
       }),
   };
 }

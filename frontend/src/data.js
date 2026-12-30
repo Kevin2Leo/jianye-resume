@@ -1,3 +1,5 @@
+import { exceedsDocumentLimit } from './resume-payload.js';
+
 /** @import { Resume, ResumeItem, ResumeSection } from './types' */
 
 /** 编辑控件和导入校验共用数字范围，与后端 ResumeDocumentDTO 保持一致。 */
@@ -304,6 +306,9 @@ export function parseBackup(raw) {
   }
   doc.basic.photo = photo;
   doc.sections = sections.map(restoreSection);
+  if (exceedsDocumentLimit(doc)) {
+    throw new Error('简历内容超过 2 MB，请精简文字或压缩照片后再导入');
+  }
   return doc;
 }
 

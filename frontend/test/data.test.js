@@ -21,6 +21,21 @@ test('拒绝带有外部照片地址或未知模板的备份', () => {
   assert.throws(() => parseBackup(JSON.stringify(doc)));
 });
 
+test('按恢复后的 UTF-8 正文字节数检查 2 MB 上限，忽略备份空白和多余字段', () => {
+  const doc = create();
+  doc.style.line = 2;
+  const item = doc.sections[0].items[0];
+  doc.sections[0].items = Array(12).fill({ ...item, text: '简'.repeat(55000) });
+  // 服务端用 double 写入行高，2.0 比 JSON 中的 2 多两个字节。
+  const bytes = Buffer.byteLength(JSON.stringify({ ...doc, trash: false })) + 2;
+  doc.note = 'x'.repeat(2_000_000 - bytes);
+  const raw = JSON.stringify({ ...doc, ignored: '额外字段' }, null, 2);
+  assert.ok(Buffer.byteLength(raw) > 2_000_000);
+  assert.equal(parseBackup(raw).note, doc.note);
+  doc.note += 'x';
+  assert.throws(() => parseBackup(JSON.stringify(doc)), /超过 2 MB/);
+});
+
 test('从纯文本中识别联系方式和模块标题', () => {
   const doc = parseText(
     '姓名：林知夏\nlin@example.com\n教育经历\n某大学\n工作经历\n某公司',
