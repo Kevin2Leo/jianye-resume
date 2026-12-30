@@ -261,7 +261,10 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 
 - 简历 ID 使用 UUID。文档含 `id`、`title`、`note`、`basic`、`sections`、`style`、`updated` 和 `trash`。示例见 [数据模型](frontend/src/data.js)。回收站切换 `trash`，不物理删除。服务端序列化后的单份文档上限为 2,000,000 字节。
 - MySQL 保存完整 JSON，按用户、简历 ID 和版本条件更新。重复发送相同内容可安全重试。不同内容版本冲突返回 409，前端另存冲突副本。读取详情先校验用户归属，再按用户、简历 ID 和版本读取 Redis。Redis 不可用时回源 MySQL。
-- 编辑停顿 550 毫秒后自动保存，网络错误定时重试。只有未同步的简历内容会暂存在当前标签页的 `sessionStorage`，按账号分开。登录失效时停止上传，保留标签页并重新登录原账号可以继续同步。关闭标签页前请确认已同步或下载备份。
+- 每份简历独立计时，编辑停顿 550 毫秒后自动保存。同一份简历按版本依次提交，不同简历互不等待。上传遇到网络错误时，30 秒后单独重试。格式或容量异常的草稿需要修改后再保存。
+- 切回页面、恢复网络或点击顶部同步状态时检查其他设备的更新。前台页面每 60 秒检查一次版本列表，最多同时读取 4 份有变化的正文。单份读取失败时保留已有内容并提示重试，其他简历仍可编辑和保存。
+- 本地有待上传草稿时，远端刷新不会覆盖草稿或改变其基准版本。遇到版本冲突时继续在副本上编辑。其他设备替换当前已同步的正文后，编辑器会清空这份简历的旧撤销记录。
+- 只有未同步的简历内容会暂存在当前标签页的 `sessionStorage`，按账号分开。登录失效时停止上传，保留标签页并重新登录原账号可以继续同步。关闭标签页前请确认已同步或下载备份。
 - 本地开发使用单实例会话。部署前请配置 HTTPS、Secure Cookie、同源 API 代理、请求大小和认证频率限制。多实例环境需支持共享会话或会话保持。
 
 ## 编辑与导出
@@ -269,7 +272,7 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 - 点击预览里的段落定位编辑表单，拖动模块手柄排序。切换模板保留内容。
 - 支持从 DOCX、文字版 PDF 和 UTF-8 TXT 提取文字。导入后请核对分段与联系方式，暂不支持扫描件 OCR 或还原原始版式。
 - 点击「导出 PDF」后在浏览器打印窗口选择「另存为 PDF」，使用 A4 纸张、100% 缩放，关闭页眉和页脚。如缺少颜色，请开启背景图形。
-- 可在「我的简历」中逐份下载 JSON 备份。备份含完整个人信息，请妥善保管。
+- 可在「我的简历」中逐份下载 JSON 备份。备份含完整个人信息，请妥善保管。导入文件上限为 12 MB。恢复 JSON 时还会按重建后的简历正文检查 2,000,000 字节的存储上限，超限时请先精简文字或压缩照片。
 
 ## 前端代码规范
 
@@ -278,7 +281,7 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 - [应用入口](frontend/src/main.jsx)挂载登录流程和[工作区](frontend/src/App.jsx)。账号切换时释放旧的同步实例。
 - [内容编辑](frontend/src/Editor.jsx)、[模板与样式](frontend/src/Appearance.jsx)、[撤销与重做](frontend/src/use-edit-history.js)分别维护各自的操作。
 - [预览画布](frontend/src/ResumeCanvas.jsx)控制缩放，[纸张组件](frontend/src/Paper.jsx)测量内容，[分页函数](frontend/src/pagination.js)按行高计算跨页位置。
-- [请求封装](frontend/src/api.js)处理会话与超时，[简历同步](frontend/src/resumes.js)处理草稿、重试和版本冲突。
+- [请求封装](frontend/src/api.js)处理会话与超时，[简历同步](frontend/src/resumes.js)处理草稿、重试和版本冲突，[远端刷新](frontend/src/resume-refresh.js)按版本读取并合并更新，[正文校验](frontend/src/resume-payload.js)统一导入和保存的容量限制。
 
 修改前端后运行 `npm --prefix frontend run check`，依次检查格式、代码风格、类型和单元测试。需要统一排版时运行 `npm --prefix frontend run format`。新增注释优先说明业务约束和处理原因，导出函数使用 JSDoc 标明参数、返回值及必要的异常条件。
 

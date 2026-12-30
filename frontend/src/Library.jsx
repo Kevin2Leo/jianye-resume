@@ -37,11 +37,12 @@ function backup(doc) {
  *   setDocs: LibraryStore['updateDocs'],
  *   noteId: string,
  *   editNote: LibraryStore['editNote'],
+ *   issues: Record<string, string>,
  *   choose: ChooseResume,
  *   notify: Notify
  * }} props 简历列表和操作。
  */
-export function Library({ docs, setDocs, noteId, editNote, choose, notify }) {
+export function Library({ docs, setDocs, noteId, editNote, issues, choose, notify }) {
   const [trash, setTrash] = useState(false);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -167,6 +168,7 @@ export function Library({ docs, setDocs, noteId, editNote, choose, notify }) {
                   {new Date(resume.updated).toLocaleDateString()} 更新{' '}
                   {resume.note && ` · ${resume.note}`}
                 </small>
+                {issues[resume.id] && <small className="sync-issue">{issues[resume.id]}</small>}
               </div>
               {trash ? (
                 <button

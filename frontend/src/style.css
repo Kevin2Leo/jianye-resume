@@ -693,6 +693,9 @@ input[type='range'] {
   margin-top: 5px;
   overflow-wrap: anywhere;
 }
+.file .sync-issue {
+  color: #ac321e;
+}
 .empty {
   text-align: center;
   padding: 100px 10px;

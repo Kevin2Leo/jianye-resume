@@ -42,6 +42,8 @@ export function App({ store, session, endSession }) {
     current,
     library: showLibrary,
     noteId,
+    historyVersion,
+    issues,
     status,
     localSaved,
     conflict,
@@ -58,7 +60,7 @@ export function App({ store, session, endSession }) {
   const [toast, setToast] = useState('');
 
   const timer = useRef(/** @type {number | undefined} */ (undefined));
-  const { canUndo, canRedo, change, step } = useEditHistory(doc, setDocs);
+  const { canUndo, canRedo, change, step } = useEditHistory(doc, setDocs, historyVersion);
 
   /** @type {Notify} */
   const notify = (text) => {
@@ -130,15 +132,17 @@ export function App({ store, session, endSession }) {
     }
   };
   const update = (patch) => change({ style: { ...doc.style, ...patch } });
+  const issue = !library && issues[current];
   const syncStatus = (
     <div className={status === '已同步' ? 'sync-status synced' : 'sync-status'} role="status">
       <button
         type="button"
-        disabled={!status.includes('重试') && !status.includes('异常')}
+        title={issue || '保存本地修改并检查其他设备的更新'}
+        disabled={status === '正在同步' || status === '正在保存'}
         onClick={store.sync}
       >
         {status === '已同步' ? <CloudCheck size={15} /> : <HardDrive size={15} />}
-        {status}
+        {issue || status}
       </button>
     </div>
   );
@@ -269,6 +273,7 @@ export function App({ store, session, endSession }) {
           setDocs={setDocs}
           noteId={noteId}
           editNote={store.editNote}
+          issues={issues}
           choose={choose}
           notify={notify}
         />
@@ -326,8 +331,8 @@ export function App({ store, session, endSession }) {
             <HardDrive size={16} /> 保存与备份
           </h3>
           <p>
-            简历自动保存到当前账号。未同步的修改仅暂存在此标签页，请在关闭前确认已同步。可在「我的简历」中下载
-            JSON 备份。
+            简历自动保存到当前账号。切回页面会检查其他设备的更新，点击同步状态也可以手动检查。
+            未同步的修改仅暂存在此标签页，请在关闭前确认已同步。可在「我的简历」中下载 JSON 备份。
           </p>
         </Dialog>
       )}

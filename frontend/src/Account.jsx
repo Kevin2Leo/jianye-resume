@@ -12,6 +12,7 @@ import { PasswordResetForm } from './PasswordResetForm.jsx';
 /** @typedef {React.ComponentType<WorkspaceProps>} Workspace */
 
 const sessionTimeoutMs = 30 * 60 * 1000;
+const resumeRefreshMs = 60_000;
 const loginErrors = {
   400: '请检查手机号、验证码和密码格式',
   401: '手机号或密码不正确',
@@ -258,9 +259,14 @@ function SignedIn({ session, endSession, editor: Editor }) {
     const checkSession = async () => {
       try {
         const current = await getSession(controller.signal);
-        if (!controller.signal.aborted && current.user?.id !== session.user.id) {
-          expire();
+        if (controller.signal.aborted) {
+          return;
         }
+        if (current.user?.id !== session.user.id) {
+          expire();
+          return;
+        }
+        await library.refresh();
       } catch (error) {
         // 被其他设备退出后，第一次请求会直接返回 401。网络错误仍保留未同步的草稿。
         if (!controller.signal.aborted && (error.status === 401 || error.status === 403)) {
@@ -283,11 +289,20 @@ function SignedIn({ session, endSession, editor: Editor }) {
       timer = setTimeout(expire, sessionTimeoutMs);
     };
     resetTimer();
+    // 其他设备产生的后台更新不能延长本窗口的空闲时间。
+    let previous = library.snapshot();
     const unsubscribe = library.subscribe(() => {
-      if (library.snapshot().status === '已同步') {
+      const next = library.snapshot();
+      if ((previous.pending.length && !next.pending.length) || next.library !== previous.library) {
         resetTimer();
       }
+      previous = next;
     });
+    const refreshTimer = window.setInterval(() => {
+      if (!document.hidden && navigator.onLine) {
+        library.refresh();
+      }
+    }, resumeRefreshMs);
     window.addEventListener('online', library.sync);
     window.addEventListener('focus', verify);
     window.addEventListener('pageshow', verify);
@@ -301,6 +316,7 @@ function SignedIn({ session, endSession, editor: Editor }) {
       controller.abort();
       library.dispose();
       clearTimeout(timer);
+      window.clearInterval(refreshTimer);
       unsubscribe();
       window.removeEventListener('online', library.sync);
       window.removeEventListener('focus', verify);

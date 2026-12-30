@@ -31,9 +31,10 @@ export function applyEdit(doc, edit, back = false) {
 /**
  * @param {Resume | undefined} doc 当前打开的简历，列表页可能没有选中项。
  * @param {LibraryStore['updateDocs']} setDocs 将改动交给同步队列。
+ * @param {number} historyVersion 其他设备替换当前正文时递增，本地保存不影响历史。
  * @returns 编辑方法及撤销、重做按钮的可用状态。
  */
-export function useEditHistory(doc, setDocs) {
+export function useEditHistory(doc, setDocs, historyVersion) {
   const [undo, setUndo] = useState(/** @type {Edit[]} */ ([]));
   const [redo, setRedo] = useState(/** @type {Edit[]} */ ([]));
 
@@ -41,7 +42,7 @@ export function useEditHistory(doc, setDocs) {
   useLayoutEffect(() => {
     setUndo([]);
     setRedo([]);
-  }, [doc?.id]);
+  }, [doc?.id, historyVersion]);
 
   function apply(edit, back = false) {
     setDocs((docs) => docs.map((item) => applyEdit(item, edit, back)));
