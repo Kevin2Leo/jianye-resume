@@ -92,7 +92,9 @@ export interface LibraryState {
 
 export type LibraryStore = ReturnType<typeof import('./resumes').createLibrary>;
 export type Notify = (message: string) => void;
-export type EditResume = (changes: Partial<Resume>) => void;
+/** 备注和回收站状态由简历列表维护，不参与编辑器的撤销与重做。 */
+export type ResumePatch = Partial<Pick<Resume, 'title' | 'basic' | 'sections' | 'style'>>;
+export type EditResume = (changes: ResumePatch) => void;
 export type SelectSection = (id: string | null) => void;
 export type ChooseResume = (resume: Resume, add?: boolean) => void;
 /** 操作成功后仅在当前登录页显示提示，换号时可预填新手机号。 */
