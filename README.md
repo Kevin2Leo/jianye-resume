@@ -94,6 +94,14 @@ docker compose exec redis redis-cli HGET jianye:local:register:13800000000 code
 
 [Flyway V4](backend/src/main/resources/db/migration/V4__account_profile.sql) 为 `accounts` 表增加可空的 `nickname` 和 `avatar` 字段。头像由后端校验尺寸并重新编码，随账号存储，注销时一起删除。
 
+#### 异地登录提醒
+
+密码登录或验证码登录成功后，如果本次和上一次成功登录都能定位到城市，且两个城市不同，当前登录页会弹出「异地登录提醒」。弹窗按浏览器本地时间显示两次登录的时间和归属地。点击「查看登录记录」可核对设备和 IP，点击「我知道了」或按 Esc 关闭。提醒不会阻止登录，也不会发送短信。
+
+- 只比较同一账号相邻的两次成功登录。首次登录、同城更换网络、任一次仅能定位到省份或无法定位时不提醒。若上次登录来自内网，也不会跳过它去比较更早的记录。
+- 仅发起本次登录的页面接收提醒。刷新页面、切回标签页、打开登录记录均不重复弹窗。前端不把提醒写入本地存储。
+- 本机开发环境通常只记录回环地址，正常登录不会触发异地提醒。可运行后端测试 `ResumeApiTest` 验证异地、同城和未知地址等场景，无需修改代理配置或历史数据。
+
 #### 查看登录记录
 
 打开右上角账号菜单，选择「个人信息 → 登录记录」。页面按登录顺序从新到旧展示，时间使用当前浏览器的本地时区。每页 4 条，点击「刷新」可重新获取最新记录。
@@ -229,9 +237,9 @@ Spring Security 使用服务端会话和 HttpOnly、SameSite=Strict 的 Cookie�
 | GET | `/api/auth/session` | 返回 `{user, csrfToken, legacyCount, passwordMinLength, localSmsEnabled}`，登录后 `user` 包含 `id` 和 `phone`，未登录时为空。`localSmsEnabled` 控制本地模拟短信入口 |
 | POST | `/api/auth/register/code` | 匿名会话提交 `{phone}`，受理 204，无验证码响应，超出频率 429，服务不可用 503 |
 | POST | `/api/auth/register` | 匿名会话提交 `{phone, code, password}`，成功 201，输入无效 400，手机号重复 409，验证码错误或失效 422，服务不可用 503 |
-| POST | `/api/auth/login` | 密码登录，表单提交 `phone` 和 `password`，成功 204，失败 401 |
+| POST | `/api/auth/login` | 密码登录，表单提交 `phone` 和 `password`。成功且无提醒返回 204，有异地提醒返回 200 和 `{accountId, currentLocation, currentLoginTime, previousLocation, previousLoginTime}`，时间单位为 Unix 毫秒。认证失败 401 |
 | POST | `/api/auth/login/code` | 匿名会话提交 `{phone}` 申请登录验证码，受理 204，不返回验证码或账号状态，超出频率 429，服务不可用 503 |
-| POST | `/api/auth/login/sms` | 匿名会话提交 `{phone, code}`，成功 204，输入无效 400，验证码错误或失效 422，服务不可用 503 |
+| POST | `/api/auth/login/sms` | 匿名会话提交 `{phone, code}`。成功响应与密码登录一致，无提醒 204，有异地提醒 200。输入无效 400，验证码错误或失效 422，服务不可用 503 |
 | POST | `/api/auth/password-reset/code` | 匿名会话提交 `{phone}`，受理 204，无验证码响应，超出频率 429，服务不可用 503 |
 | POST | `/api/auth/password-reset` | 匿名会话提交 `{phone, code, newPassword, confirmPassword}`。成功 204，输入无效 400，验证码错误或失效 422，并发更新冲突 409，服务不可用 503 |
 | GET | `/api/account/profile` | 传入 `X-Jianye-Account`，读取本人的 `email`、`nickname` 和 `avatar`，未设置的昵称和头像省略 |

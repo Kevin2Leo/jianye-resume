@@ -61,12 +61,23 @@ export interface LoginDevice extends LoginRecord {
   current: boolean;
 }
 
+/** 仅在两次成功登录的城市明确不同时，登录接口才返回提醒。 */
+export interface LoginCityAlert {
+  accountId: string;
+  currentLocation: string;
+  currentLoginTime: number;
+  previousLocation: string;
+  previousLoginTime: number;
+}
+
 export interface Session {
   user: { id: string; phone: string } | null;
   csrfToken: string;
   legacyCount: number;
   passwordMinLength: number;
   localSmsEnabled: boolean;
+  /** 仅当前登录页使用，刷新会话不会带回此字段。 */
+  loginAlert?: LoginCityAlert;
 }
 
 /** 待保存的正文与服务器版本号分开存储，避免导入备份时复用旧版本。 */

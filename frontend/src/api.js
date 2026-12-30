@@ -1,4 +1,4 @@
-/** @import { AccountProfile, LoginDevice, LoginRecord, Session } from './types' */
+/** @import { AccountProfile, LoginCityAlert, LoginDevice, LoginRecord, Session } from './types' */
 
 const requestTimeoutMs = 10000;
 
@@ -98,13 +98,18 @@ export const requestResetCode = (phone) => submitSmsRequest('/auth/password-rese
  */
 export const resetPassword = (values) => submitSmsRequest('/auth/password-reset', values);
 
-/** 两种登录方式都会轮换会话，进入工作区前重新读取令牌并核对手机号。 */
-async function readLoginSession(phone) {
+/**
+ * 两种登录方式都会轮换会话。核对新会话后，才把本次提醒交给登录页。
+ * @param {string} phone 本次提交的手机号。
+ * @param {LoginCityAlert | undefined} alert 异地登录成功时返回的提醒。
+ * @returns {Promise<Session>} 已确认身份的会话。
+ */
+async function readLoginSession(phone, alert) {
   const current = await getSession();
-  if (current.user?.phone !== phone) {
+  if (current.user?.phone !== phone || (alert && alert.accountId !== current.user.id)) {
     throw Object.assign(new Error('会话无效'), { status: 403 });
   }
-  return current;
+  return alert ? { ...current, loginAlert: alert } : current;
 }
 
 /**
@@ -114,8 +119,8 @@ async function readLoginSession(phone) {
  * @returns {Promise<Session>} 已核实账号归属的会话。
  */
 export async function signInByCode(phone, code) {
-  await submitSmsRequest('/auth/login/sms', { phone, code });
-  return readLoginSession(phone);
+  const alert = await submitSmsRequest('/auth/login/sms', { phone, code });
+  return readLoginSession(phone, alert);
 }
 
 /**
@@ -137,12 +142,12 @@ export async function signIn(phone, password, registrationCode) {
       body: { phone, password, code: registrationCode },
     });
   }
-  await request('/auth/login', {
+  const alert = await request('/auth/login', {
     method: 'POST',
     session,
     body: new URLSearchParams({ phone, password }),
   });
-  return readLoginSession(phone);
+  return readLoginSession(phone, alert);
 }
 
 /**

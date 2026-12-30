@@ -399,6 +399,46 @@
 .profile-options:has(button:nth-child(5)) svg {
   display: none;
 }
+/* 提醒中的城市单独占行，较长的海外地名也能完整显示。 */
+.login-city-alert dl {
+  margin: 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.login-city-alert dl > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  padding: 15px;
+  color: #586b68;
+}
+.login-city-alert dl > div:first-child {
+  background: var(--soft);
+  color: #08614f;
+}
+.login-city-alert dt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  align-self: start;
+  line-height: 22px;
+}
+.login-city-alert dd {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.login-city-alert strong {
+  font-size: 16px;
+  line-height: 22px;
+  color: #1d3833;
+}
+.login-city-alert time {
+  color: #526866;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 /* 登录记录显示完整地址，长 IPv6 地址在设备名下方折行。 */
 .login-records {
   margin-top: 18px;
@@ -738,6 +778,15 @@
   background: #992821;
 }
 @media (max-width: 480px) {
+  .login-city-alert dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+    gap: 4px;
+  }
+  .login-city-alert .dialog-actions button {
+    flex: 1;
+    padding-inline: 8px;
+  }
   .account-profile .dialog-actions button {
     padding-inline: 10px;
   }

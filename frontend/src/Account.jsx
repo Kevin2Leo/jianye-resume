@@ -3,6 +3,7 @@ import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react';
 import { getSession, resumeApi, signIn, signInByCode } from './api.js';
 import { clearAccountDrafts, createLibrary } from './resumes.js';
 import { authChannel } from './auth-channel.js';
+import { LoginCityDialog } from './LoginCityDialog.jsx';
 import { PhoneFields } from './PhoneFields.jsx';
 import { PasswordResetForm } from './PasswordResetForm.jsx';
 
@@ -307,10 +308,18 @@ function SignedIn({ session, endSession, editor: Editor }) {
       document.removeEventListener('visibilitychange', verify);
     };
   }, [session, endSession]);
-  if (!store) {
-    return <div className="empty">正在打开简历…</div>;
-  }
-  return <Editor store={store} session={session} endSession={endSession} />;
+  return (
+    <>
+      {store ? (
+        <Editor store={store} session={session} endSession={endSession} />
+      ) : (
+        <div className="empty">正在打开简历…</div>
+      )}
+      {session.loginAlert && (
+        <LoginCityDialog alert={session.loginAlert} session={session} endSession={endSession} />
+      )}
+    </>
+  );
 }
 
 /**
