@@ -237,3 +237,288 @@ test('读取冲突原件期间的编辑也进入冲突副本', async () => {
   assert.equal(library.snapshot().docs[0].note, '读取时的最后一次编辑');
   assert.equal(library.snapshot().pending.length, 0);
 });
+
+test('再次同步只读取远端变更，新增和移入回收站都能刷新', async () => {
+  const server = mockServer();
+  const first = create();
+  const other = create();
+  await server.save(first, 0);
+  await server.save(other, 0);
+  const lib = createLibrary(memory(), server, 'first');
+  await lib.sync();
+  const { read } = server;
+  const reads = [];
+  server.read = (id) => {
+    reads.push(id);
+    return read(id);
+  };
+  await server.save({ ...other, note: '另一设备' }, 1);
+  await lib.sync();
+  assert.deepEqual(reads, [other.id]);
+  assert.equal(lib.snapshot().historyVersion, 0);
+  assert.equal(lib.snapshot().docs[1].note, '另一设备');
+
+  const added = create();
+  await server.save({ ...first, trash: true }, 1);
+  await server.save(added, 0);
+  await Promise.all([lib.refresh(), lib.refresh(), lib.sync()]);
+  assert.deepEqual(reads, [other.id, first.id, added.id]);
+  assert.equal(lib.snapshot().docs[0].trash, true);
+  assert.equal(lib.snapshot().docs[2].id, added.id);
+  assert.equal(lib.snapshot().historyVersion, 1);
+  assert.equal(lib.snapshot().status, '已同步');
+});
+
+test('单份读取失败时仍展示其他简历并上传草稿，重试只补读失败的正文', async (t) => {
+  const server = mockServer();
+  const broken = create();
+  const good = create();
+  const draft = create();
+  await server.save(broken, 0);
+  await server.save(good, 0);
+  const lib = createLibrary(memory(), server, 'first');
+  t.after(() => lib.dispose());
+  const { read } = server;
+  const reads = [];
+  server.read = async (id) => {
+    reads.push(id);
+    if (id === broken.id && reads.length === 1) {
+      throw new Error('读取超时');
+    }
+    return read(id);
+  };
+  lib.updateDocs(() => [draft]);
+  await lib.sync();
+  assert.ok(lib.snapshot().docs.includes(good));
+  assert.ok(server.rows.has(draft.id));
+  assert.equal(lib.snapshot().pending.length, 0);
+  assert.equal(lib.snapshot().revisions[broken.id], undefined);
+  assert.match(lib.snapshot().status, /加载失败/);
+  await lib.sync();
+  assert.deepEqual(reads, [broken.id, good.id, broken.id]);
+  assert.ok(lib.snapshot().docs.includes(broken));
+  assert.equal(lib.snapshot().status, '已同步');
+});
+
+test('列表刷新失败不阻塞保存，保留旧内容并在恢复后重新检查版本', async (t) => {
+  const server = mockServer();
+  const lib = await withDocument(memory(), server);
+  t.after(() => lib.dispose());
+  const [doc] = lib.snapshot().docs;
+  const { list } = server;
+  server.list = async () => {
+    throw new Error('索引超时');
+  };
+  lib.updateDocs(() => [{ ...doc, title: '仍能保存' }]);
+  await lib.sync();
+  assert.equal(server.rows.get(doc.id).document.title, '仍能保存');
+  assert.match(lib.snapshot().status, /重试/);
+  server.list = list;
+  await server.save({ ...doc, title: '其他设备' }, 2);
+  await lib.refresh();
+  assert.equal(lib.snapshot().docs[0].title, '其他设备');
+  assert.equal(lib.snapshot().status, '已同步');
+});
+
+test('远端正文到达前开始编辑，刷新不能替换待保存内容或抬高它的基准版本', async (t) => {
+  const server = mockServer();
+  const lib = await withDocument(memory(), server);
+  t.after(() => lib.dispose());
+  const [doc] = lib.snapshot().docs;
+  await server.save({ ...doc, title: '远端新标题' }, 1);
+  const { read } = server;
+  server.read = async (id) => {
+    lib.updateDocs(() => [{ ...doc, title: '本地新标题' }]);
+    return read(id);
+  };
+  await lib.refresh();
+  assert.equal(lib.snapshot().docs[0].title, '本地新标题');
+  assert.equal(lib.snapshot().revisions[doc.id], 1);
+  server.read = read;
+  await lib.flush();
+  assert.equal(server.rows.get(doc.id).document.title, '远端新标题');
+  assert.equal(lib.snapshot().docs[0].title, '本地新标题（冲突副本）');
+});
+
+test('迟到的读取结果不能覆盖已通过重试确认的更新版本', async () => {
+  const server = mockServer();
+  const lib = await withDocument(memory(), server);
+  const [doc] = lib.snapshot().docs;
+  const remote = { ...doc, title: '已到达服务器' };
+  await server.save(remote, 1);
+  const { read } = server;
+  server.read = async (id) => {
+    const old = await read(id);
+    // 模拟第一次提交响应丢失，重试时服务端认出相同内容，随后又编辑了一次。
+    server.save = async () => ({ revision: 3 });
+    lib.updateDocs(() => [{ ...doc, title: '已保存的新版本' }]);
+    await lib.flush();
+    return old;
+  };
+  await lib.refresh();
+  assert.equal(lib.snapshot().docs[0].title, '已保存的新版本');
+  assert.equal(lib.snapshot().revisions[doc.id], 3);
+});
+
+test('各份草稿独立防抖和定时重试，编辑其他简历不会重发失败的请求', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const server = mockServer();
+  const lib = createLibrary(memory(), server, 'first');
+  t.after(() => lib.dispose());
+  const first = create();
+  const other = create();
+  const { save } = server;
+  const attempts = [];
+  server.save = async (doc, revision) => {
+    attempts.push(doc.id);
+    if (attempts.length === 1) {
+      throw new Error('单份上传失败');
+    }
+    return save(doc, revision);
+  };
+  lib.updateDocs(() => [first]);
+  t.mock.timers.tick(500);
+  lib.updateDocs(() => [first, other]);
+  t.mock.timers.tick(50);
+  await new Promise(setImmediate);
+  assert.deepEqual(attempts, [first.id]);
+  t.mock.timers.tick(500);
+  await new Promise(setImmediate);
+  assert.deepEqual(attempts, [first.id, other.id]);
+  assert.deepEqual(lib.snapshot().pending, [first.id]);
+  assert.match(lib.snapshot().issues[first.id], /保存失败/);
+  t.mock.timers.tick(29500);
+  await new Promise(setImmediate);
+  assert.deepEqual(attempts, [first.id, other.id, first.id]);
+  assert.equal(lib.snapshot().status, '已同步');
+  assert.deepEqual(lib.snapshot().issues, {});
+});
+
+test('同一份草稿只发一次在途请求，另一份可以先完成保存', async () => {
+  const server = mockServer();
+  const lib = createLibrary(memory(), server, 'first');
+  const first = create();
+  const other = create();
+  const hold = Promise.withResolvers();
+  const { save } = server;
+  let attempts = 0;
+  server.save = async (doc, revision) => {
+    if (doc.id === first.id) {
+      attempts++;
+      await hold.promise;
+    }
+    return save(doc, revision);
+  };
+  lib.updateDocs(() => [first, other]);
+  const pending = Promise.all([lib.sync(), lib.flush(), lib.sync()]);
+  await new Promise(setImmediate);
+  assert.equal(attempts, 1);
+  assert.ok(server.rows.has(other.id));
+  hold.resolve();
+  await pending;
+  assert.equal(lib.snapshot().pending.length, 0);
+});
+
+test('冲突原件读取失败时保留本地草稿，其他草稿正常保存', async (t) => {
+  const server = mockServer();
+  const lib = await withDocument(memory(), server);
+  t.after(() => lib.dispose());
+  const [doc] = lib.snapshot().docs;
+  const other = create();
+  await server.save({ ...doc, title: '服务器原件' }, 1);
+  const { read } = server;
+  server.read = async () => {
+    throw new Error('读取冲突失败');
+  };
+  lib.updateDocs(() => [{ ...doc, title: '本地修改' }, other]);
+  await lib.sync();
+  assert.deepEqual(lib.snapshot().pending, [doc.id]);
+  assert.equal(lib.snapshot().revisions[doc.id], 1);
+  assert.equal(lib.snapshot().docs[0].title, '本地修改');
+  assert.ok(server.rows.has(other.id));
+  server.read = read;
+  await lib.sync();
+  assert.equal(server.rows.get(doc.id).document.title, '服务器原件');
+  assert.equal(lib.snapshot().docs[0].title, '本地修改（冲突副本）');
+});
+
+test('超限草稿保留在本标签页，精简前不重复上传', async () => {
+  const storage = memory();
+  const server = mockServer();
+  const lib = createLibrary(storage, server, 'first');
+  const doc = create();
+  const item = doc.sections[0].items[0];
+  doc.sections[0].items = Array(12).fill({ ...item, text: '简'.repeat(60000) });
+  lib.updateDocs(() => [doc]);
+  await lib.sync();
+  assert.match(lib.snapshot().issues[doc.id], /2 MB/);
+  assert.equal(server.rows.size, 0);
+  assert.equal(JSON.parse(storage.getItem('jianye.drafts.v3.first')).docs[0].id, doc.id);
+  lib.updateDocs(() => [{ ...doc, sections: [] }]);
+  await lib.flush();
+  assert.equal(server.rows.size, 1);
+  assert.equal(lib.snapshot().status, '已同步');
+});
+
+test('限并发读取正文，完成顺序不影响首次选中项', async () => {
+  const server = mockServer();
+  const docs = Array.from({ length: 20 }, () => create());
+  await Promise.all(docs.map((doc) => server.save(doc, 0)));
+  const lib = createLibrary(memory(), server, 'first');
+  const { read } = server;
+  const first = Promise.withResolvers();
+  let active = 0;
+  let peak = 0;
+  server.read = async (id) => {
+    active++;
+    peak = Math.max(peak, active);
+    if (id === docs[0].id) {
+      await first.promise;
+    } else {
+      await new Promise(setImmediate);
+    }
+    active--;
+    return read(id);
+  };
+  const ready = lib.sync();
+  await new Promise(setImmediate);
+  first.resolve();
+  await ready;
+  assert.equal(peak, 4);
+  assert.equal(lib.snapshot().current, docs[0].id);
+  assert.deepEqual(lib.snapshot().docs, docs);
+});
+
+test('并发读取中会话失效时停止重试，忽略随后返回的正文', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const server = mockServer();
+  const first = create();
+  await server.save(first, 0);
+  const other = create();
+  await server.save(other, 0);
+  const delayed = Promise.withResolvers();
+  let expired = 0;
+  let writes = 0;
+  const lib = createLibrary(memory(), server, 'first', () => expired++);
+  server.save = async () => {
+    writes++;
+    throw new Error('上传超时');
+  };
+  lib.updateDocs(() => [create()]);
+  await lib.flush();
+  server.read = async (id) => {
+    if (id === other.id) {
+      return delayed.promise;
+    }
+    throw Object.assign(new Error(), { status: 401 });
+  };
+  await lib.refresh();
+  delayed.resolve(server.rows.get(other.id));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(30000);
+  await lib.sync();
+  assert.equal(expired, 1);
+  assert.equal(writes, 1);
+  assert.equal(lib.snapshot().docs.length, 1);
+  assert.equal(lib.snapshot().pending.length, 1);
+});

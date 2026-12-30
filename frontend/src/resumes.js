@@ -1,10 +1,17 @@
 import { uid } from './data.js';
+import { mergeChanges, readChanges } from './resume-refresh.js';
+import { exceedsDocumentLimit } from './resume-payload.js';
 
 /** @import { Resume, ResumeApi, LibraryState } from './types' */
 
 const saveDelayMs = 550;
 const retryDelayMs = 30000;
 const draftKey = (accountId) => `jianye.drafts.v3.${accountId}`;
+
+const invalidContent = '内容格式异常，请修改后再保存';
+const tooLarge = '内容超过 2 MB，请精简文字或压缩照片';
+const uploadFailed = '保存失败，稍后自动重试';
+const readFailed = '读取失败，当前显示上次保存的版本';
 
 /**
  * 服务端确认注销后仅清除对应账号在本标签页中的草稿。
@@ -66,15 +73,31 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
   }
 
   let disposed = false;
-  let connected = false;
-  let timer;
+  const saveTimers = new Map();
+  /** @type {Map<string, Promise<void>>} */
+  const uploads = new Map();
+  /** @type {Map<string, string>} */
+  const saveErrors = new Map();
+  let readErrors = new Set();
+  let indexFailed = false;
+  let refreshTimer;
+  let syncCount = 0;
+  let historyVersion = 0;
   // 备注输入框只在本次浏览列表时保持打开，不随草稿恢复。
   let noteId = '';
 
   /** @type {Promise<void> | null} */
-  let running = null;
+  let refreshing = null;
   const listeners = new Set();
-  let snapshot = { ...state, noteId, status: '正在连接', localSaved: writable };
+  let snapshot = {
+    ...state,
+    noteId,
+    historyVersion,
+    issues: /** @type {Record<string, string>} */ ({}),
+    status: '正在连接',
+    localSaved: writable,
+  };
+  let persisted;
 
   function saveDrafts() {
     if (!writable) {
@@ -92,12 +115,46 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
     }
   }
 
-  function publish(status) {
+  /** 一份简历成功时不能掩盖其他简历尚未处理的失败。 */
+  function syncStatus() {
+    if (syncCount) {
+      return '正在同步';
+    }
+    if (state.pending.some((id) => !saveErrors.has(id))) {
+      return '正在保存';
+    }
+    if (indexFailed) {
+      return '离线，点击重试';
+    }
+    if (readErrors.size) {
+      return '部分加载失败，点击重试';
+    }
+    if ([...saveErrors.values()].includes(uploadFailed)) {
+      return '保存失败，点击重试';
+    }
+    return saveErrors.size ? '内容异常，未同步' : '已同步';
+  }
+
+  function publish(status = syncStatus()) {
     if (disposed) {
       return;
     }
-    snapshot = { ...state, noteId, status, localSaved: saveDrafts() };
+    const issues = Object.fromEntries(saveErrors);
+    for (const id of readErrors) {
+      issues[id] = readFailed;
+    }
+    const localSaved = persisted === state || saveDrafts();
+    persisted = localSaved ? state : undefined;
+    snapshot = { ...state, noteId, historyVersion, issues, status, localSaved };
     listeners.forEach((listener) => listener());
+  }
+
+  function scheduleUpload(id, delay) {
+    clearTimeout(saveTimers.get(id));
+    saveTimers.set(
+      id,
+      setTimeout(() => upload(id), delay),
+    );
   }
 
   /**
@@ -115,44 +172,77 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
       return;
     }
     state = { ...state, docs, pending: [...new Set([...state.pending, ...dirty])] };
-    publish('正在保存');
-    clearTimeout(timer);
-    timer = setTimeout(sync, saveDelayMs);
+    for (const id of dirty) {
+      saveErrors.delete(id);
+      readErrors.delete(id);
+      scheduleUpload(id, saveDelayMs);
+    }
+    publish();
   }
 
-  /** 加载变更的正文。请求期间仍可能发生编辑，合并时必须再次核对待保存列表。 */
-  async function refresh() {
-    const index = await server.list();
-    const incoming = [];
-    for (const { id, revision } of index) {
+  /** 账号失效时只通知一次，取消本账号的全部计时器。 */
+  function shouldStop(error) {
+    if (!disposed && (error.status === 401 || error.status === 403)) {
+      dispose();
+      onUnauthorized?.();
+    }
+    return disposed;
+  }
+
+  async function pullChanges() {
+    try {
+      const { incoming, failed } = await readChanges(
+        server,
+        () => state,
+        () => disposed,
+      );
       if (disposed) {
         return;
       }
-      if (state.revisions[id] !== revision && !state.pending.includes(id)) {
-        incoming.push(await server.read(id));
+      const hadFailures = indexFailed || readErrors.size > 0;
+      const previous = state;
+      state = mergeChanges(state, incoming);
+      if (
+        previous.current &&
+        previous.revisions[previous.current] !== state.revisions[previous.current]
+      ) {
+        // 远端替换正文时，旧撤销栈即使简历标识相同也不能再使用。
+        historyVersion++;
       }
+      indexFailed = false;
+      readErrors = new Set();
+      for (const [id, revision] of failed) {
+        if (!state.pending.includes(id) && revision > (state.revisions[id] ?? 0)) {
+          readErrors.add(id);
+        }
+      }
+      if (previous !== state || hadFailures || readErrors.size) {
+        publish();
+      }
+    } catch (error) {
+      if (shouldStop(error)) {
+        return;
+      }
+      indexFailed = true;
+      publish();
     }
+    if (!disposed && (indexFailed || readErrors.size)) {
+      refreshTimer = setTimeout(refresh, retryDelayMs);
+    }
+  }
+
+  /** 聚合同时到达的前台刷新请求，后台检查不打断草稿上传的防抖计时。 */
+  function refresh() {
     if (disposed) {
-      return;
+      return Promise.resolve();
     }
-    const docs = new Map(state.docs.map((doc) => [doc.id, doc]));
-    const revisions = { ...state.revisions };
-    const pending = new Set(state.pending);
-    for (const { document, revision } of incoming) {
-      if (pending.has(document.id)) {
-        continue;
-      }
-      docs.set(document.id, document);
-      revisions[document.id] = revision;
+    if (!refreshing) {
+      clearTimeout(refreshTimer);
+      refreshing = pullChanges().finally(() => {
+        refreshing = null;
+      });
     }
-    const list = [...docs.values()];
-    state = {
-      ...state,
-      docs: list,
-      revisions,
-      current: state.current ?? list.find((doc) => !doc.trash)?.id,
-    };
-    connected = true;
+    return refreshing;
   }
 
   /**
@@ -163,6 +253,9 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
     const remote = await server.read(id);
     if (disposed) {
       return;
+    }
+    if (remote.document.id !== id || remote.revision <= (state.revisions[id] ?? 0)) {
+      throw new Error('未读取到冲突简历的最新版本');
     }
     const latest = state.docs.find((doc) => doc.id === id);
     const copy = {
@@ -183,91 +276,115 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
       pending: [...state.pending.filter((key) => key !== id), copy.id],
       revisions: { ...state.revisions, [id]: remote.revision },
     };
+    return copy.id;
   }
 
-  /** 逐份提交草稿。被拒绝的简历留待用户修改，其余简历继续保存。 */
-  async function savePending() {
-    const rejected = new Set();
-    while (!disposed) {
-      const id = state.pending.find((key) => !rejected.has(key));
-      if (!id) {
-        break;
+  /** 请求期间若又发生编辑，只推进基准版本，继续保存较新的草稿。 */
+  async function submit(doc) {
+    const { id } = doc;
+    try {
+      const { revision } = await server.save(doc, state.revisions[id] ?? 0);
+      if (disposed) {
+        return;
       }
+      const pending = state.docs.includes(doc)
+        ? state.pending.filter((key) => key !== id)
+        : state.pending;
+      state = { ...state, pending, revisions: { ...state.revisions, [id]: revision } };
+    } catch (error) {
+      if (!disposed && error.status === 409) {
+        return resolveConflict(id);
+      }
+      throw error;
+    }
+  }
+
+  /** 网络故障只重试当前草稿，格式或容量异常则等用户修改后再发。 */
+  async function saveDocument(id) {
+    while (!disposed && state.pending.includes(id)) {
       const doc = state.docs.find((item) => item.id === id);
+      clearTimeout(saveTimers.get(id));
+      saveTimers.delete(id);
+      saveErrors.delete(id);
       try {
-        const { revision } = await server.save(doc, state.revisions[id] ?? 0);
-        if (disposed) {
+        if (exceedsDocumentLimit(doc)) {
+          saveErrors.set(id, tooLarge);
           return;
         }
-
-        // 请求发出后若又发生编辑，只更新版本号，保留较新的草稿继续入队。
-        const pending = state.docs.includes(doc)
-          ? state.pending.filter((key) => key !== id)
-          : state.pending;
-        state = { ...state, pending, revisions: { ...state.revisions, [id]: revision } };
+        const copyId = await submit(doc);
+        if (copyId) {
+          return copyId;
+        }
       } catch (error) {
-        if (disposed) {
+        if (shouldStop(error)) {
           return;
         }
         if ([400, 413].includes(error.status)) {
-          rejected.add(id);
-          continue;
+          if (!state.docs.includes(doc)) {
+            continue;
+          }
+          saveErrors.set(id, error.status === 413 ? tooLarge : invalidContent);
+          return;
         }
-        if (error.status !== 409) {
-          throw error;
-        }
-        await resolveConflict(id);
+        saveErrors.set(id, uploadFailed);
+        scheduleUpload(id, retryDelayMs);
+        return;
       }
-      publish('正在同步');
+      if (state.pending.includes(id)) {
+        publish();
+      }
     }
-    publish(rejected.size ? '内容异常，未同步' : '已同步');
+  }
+
+  /** 同一份简历同时只允许一个写请求，其他简历不需要等待它重试。 */
+  function upload(id) {
+    if (
+      disposed ||
+      !state.pending.includes(id) ||
+      (saveErrors.has(id) && saveErrors.get(id) !== uploadFailed)
+    ) {
+      return Promise.resolve();
+    }
+    if (!uploads.has(id)) {
+      const task = saveDocument(id).then((copyId) => {
+        uploads.delete(id);
+        publish();
+        // 副本也可能遇到慢请求，先释放原件的上传任务，允许用户重新打开原件编辑。
+        if (copyId) {
+          return upload(copyId);
+        }
+      });
+      uploads.set(id, task);
+    }
+    return uploads.get(id);
+  }
+
+  /** 手动保存和离开工作区时立即提交未完成的草稿。 */
+  async function flush() {
+    await Promise.all(state.pending.map(upload));
+  }
+
+  /** 网络恢复或用户主动同步时，同时拉取版本和提交本地草稿。 */
+  async function sync() {
+    if (disposed) {
+      return;
+    }
+    syncCount++;
+    publish();
+    try {
+      await Promise.all([refresh(), flush()]);
+    } finally {
+      syncCount--;
+      publish();
+    }
   }
 
   function dispose() {
     disposed = true;
-    clearTimeout(timer);
+    clearTimeout(refreshTimer);
+    saveTimers.forEach((timer) => clearTimeout(timer));
+    saveTimers.clear();
     listeners.clear();
-  }
-
-  function scheduleRetry() {
-    connected = false;
-    publish('离线，点击重试');
-    clearTimeout(timer);
-    timer = setTimeout(sync, retryDelayMs);
-  }
-
-  async function synchronize() {
-    publish('正在同步');
-    try {
-      if (!connected) {
-        await refresh();
-      }
-      if (!disposed) {
-        await savePending();
-      }
-    } catch (error) {
-      if (disposed) {
-        return;
-      }
-      if (error.status === 401 || error.status === 403) {
-        dispose();
-        onUnauthorized?.();
-        return;
-      }
-      scheduleRetry();
-    }
-  }
-
-  /** 手动重试、自动保存和网络恢复复用同一个同步任务，避免重复提交同一版本。 */
-  function sync() {
-    clearTimeout(timer);
-    if (disposed) {
-      return Promise.resolve();
-    }
-    running ??= synchronize().finally(() => {
-      running = null;
-    });
-    return running;
   }
 
   return {
@@ -293,6 +410,8 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
       publish(snapshot.status);
     },
     sync,
+    refresh,
+    flush,
     dispose,
   };
 }

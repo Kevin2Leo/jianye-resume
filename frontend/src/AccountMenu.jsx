@@ -84,7 +84,7 @@ export function AccountMenu({ session, store, endSession, notify }) {
     setBusy(true);
     setConfirmation('');
     try {
-      await store.sync();
+      await store.flush();
       if (store.snapshot().pending.length) {
         if (action === 'import') {
           notify('请先完成当前简历的同步');

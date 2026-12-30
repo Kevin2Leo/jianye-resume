@@ -105,7 +105,7 @@ export function ChangePhoneForm({ session, store, endSession, onDismiss, busy, s
     setError('');
     try {
       // 换号后会结束所有登录会话，先确保当前页面的简历修改已经保存。
-      await store.sync();
+      await store.flush();
       if (store.snapshot().pending.length) {
         return setError('简历还有未同步的修改，请先完成同步再换号');
       }
