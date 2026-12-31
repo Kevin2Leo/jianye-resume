@@ -1,4 +1,6 @@
 import { parseBackup, parseText } from './data.js';
+import { docxText } from './docx-text.js';
+import { pdfPageText } from './pdf-text.js';
 
 const maxFileSize = 12 * 1024 * 1024;
 const photoWidth = 360;
@@ -7,11 +9,12 @@ const avatarSide = 256;
 const maxAvatarSize = 5 * 1024 * 1024;
 
 /**
- * 仅在导入时加载 PDF 解析器，逐页按原顺序提取文字，避免多页同时占用内存。
+ * 逐页提取 PDF 文字，控制累计容量，解析异常时也要释放当前页和工作线程。
  * @param {File} file 用户选择的 PDF。
- * @returns {Promise<string>} 保留换行的纯文本。
+ * @param {(message:string) => void} [warn] 部分页面无法提取文字时提示用户核对。
+ * @returns {Promise<string>} 保留阅读顺序和列间隔的文字。
  */
-async function pdfText(file) {
+async function pdfText(file, warn) {
   const pdf = await import('pdfjs-dist');
   pdf.GlobalWorkerOptions.workerSrc = (
     await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
@@ -20,30 +23,86 @@ async function pdfText(file) {
   const job = pdf.getDocument(options);
   try {
     const doc = await job.promise;
-    const lines = [];
-    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
-      const page = await doc.getPage(pageNumber);
-      const content = await page.getTextContent();
-      for (const part of content.items) {
-        if ('str' in part) {
-          lines.push(part.str, part.hasEOL ? '\n' : '');
+    const pages = [];
+    const margins = new Set();
+    let length = 0;
+    let empty = 0;
+    for (let number = 1; number <= doc.numPages; number += 1) {
+      const page = await doc.getPage(number);
+      try {
+        const viewport = page.getViewport({ scale: 1 });
+        const content = await page.getTextContent();
+        const fragments = [];
+        for (const part of content.items) {
+          if ('str' in part && part.str.trim()) {
+            const [x, y] = viewport.convertToViewportPoint(part.transform[4], part.transform[5]);
+            fragments.push({ x, y, width: part.width, height: part.height || 1, text: part.str });
+          }
         }
+        const text = pdfPageText(fragments, viewport, margins);
+        if (text.trim()) {
+          length += text.length;
+          if (length > 60000) {
+            throw new Error('简历文字超过 6 万字，请精简后导入');
+          }
+          pages.push(text);
+        } else {
+          empty += 1;
+        }
+      } finally {
+        page.cleanup();
       }
-      lines.push('\n');
-      page.cleanup();
     }
-    return lines.join('');
+    if (empty && pages.length) {
+      warn?.(`已导入可读文字，另有 ${empty} 页未提取到文字，请核对原文件`);
+    }
+    return pages.join('\n');
+  } catch (error) {
+    if (error.name === 'PasswordException') {
+      throw new Error('PDF 已加密，请先解除密码保护再导入');
+    }
+    if (error.name === 'InvalidPDFException') {
+      throw new Error('无法读取 PDF，请检查文件是否损坏或重新导出');
+    }
+    throw error;
   } finally {
     await job.destroy();
   }
 }
 
 /**
+ * 只读取 Word 的文档树，不生成可执行的 HTML，也不解析或下载图片。
+ * @param {File} file 本地 DOCX。
+ * @returns {Promise<string>} 按段落、表格行和手动换行整理的内容。
+ */
+async function wordText(file) {
+  const mammoth = (await import('mammoth/mammoth.browser.js')).default;
+  let text = '';
+  try {
+    await mammoth.convertToHtml(
+      { arrayBuffer: await file.arrayBuffer() },
+      {
+        externalFileAccess: false,
+        includeEmbeddedStyleMap: false,
+        transformDocument(document) {
+          text = docxText(document);
+          return { ...document, children: [] };
+        },
+      },
+    );
+  } catch {
+    throw new Error('无法读取 Word 文件，请检查是否加密或损坏，并另存为 DOCX 后重试');
+  }
+  return text;
+}
+
+/**
  * 根据文件类型选择解析器。只有 JSON 备份包含原简历的排版信息。
  * @param {File} file 本地文件。
+ * @param {(message:string) => void} [warn] 传递不影响其他页面导入的提示。
  * @returns {Promise<import('./types').Resume>} 创建的新简历。
  */
-export async function readFile(file) {
+export async function readFile(file, warn) {
   if (file.size > maxFileSize) {
     throw new Error('请选择 12 MB 以内的文件');
   }
@@ -55,10 +114,11 @@ export async function readFile(file) {
   if (extension === 'txt') {
     text = await file.text();
   } else if (extension === 'pdf') {
-    text = await pdfText(file);
+    text = await pdfText(file, warn);
   } else if (extension === 'docx') {
-    const mammoth = (await import('mammoth/mammoth.browser')).default;
-    text = (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value;
+    text = await wordText(file);
+  } else if (extension === 'doc') {
+    throw new Error('旧版 Word 文件请先另存为 DOCX 再导入');
   } else {
     throw new Error('请选择 PDF、DOCX、TXT 或简页 JSON 备份');
   }
