@@ -94,24 +94,31 @@ export function Library({ docs, loadDocument, setDocs, noteId, editNote, issues,
     const { target } = event;
     const [file] = target.files;
     target.value = '';
-    if (!file) {
+    if (!file || busy) {
       return;
     }
-    request.current++;
+    const token = ++request.current;
     setLoading('');
     setBusy(true);
     try {
-      const doc = await readFile(file);
+      let warning = '';
+      const doc = await readFile(file, (message) => {
+        warning = message;
+      });
+      if (request.current !== token) {
+        return;
+      }
       choose(doc, true);
-      notify(
-        file.name.toLowerCase().endsWith('.json')
-          ? '已恢复为新简历'
-          : '已提取文字，请核对分段和联系方式',
-      );
+      const success = file.name.toLowerCase().endsWith('.json')
+        ? '已恢复为新简历'
+        : '已导入简历，请核对联系方式、经历和日期';
+      notify(warning || success);
     } catch (error) {
-      notify(
-        /[一-龥]/.test(error.message) ? error.message : '无法解析文件，请检查格式以及是否加密',
-      );
+      if (request.current === token) {
+        notify(
+          /[一-龥]/.test(error.message) ? error.message : '无法解析文件，请检查格式以及是否加密',
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -171,7 +178,10 @@ export function Library({ docs, loadDocument, setDocs, noteId, editNote, issues,
             </>
           )}
         </div>
-        <p>简历保存到当前账号。可导入 PDF、DOCX、TXT 文字，或使用 JSON 备份恢复完整排版。</p>
+        <p>
+          支持 Word（DOCX）、文字版 PDF 和
+          TXT，自动识别联系方式和简历经历。扫描件请先转为文字，完整排版可通过 JSON 备份恢复。
+        </p>
         <label className="search">
           <Search size={18} />
           <input
