@@ -12,6 +12,16 @@
         ORDER BY saved_at DESC
     </select>
 
+    <!-- 沿用账号与保存时间的联合索引，同一毫秒内保存的简历按主键稳定排序。 -->
+    <select id="listSummariesByOwner" resultType="com.jianye.resume.dto.ResumeSummaryDTO">
+        SELECT resume_id AS id, revision, summary_title AS title, summary_note AS note,
+               summary_name AS name, summary_phone AS phone, summary_email AS email,
+               summary_updated AS updated, summary_trash AS trash
+        FROM resumes
+        WHERE owner_id = #{ownerId}
+        ORDER BY saved_at DESC, resume_id DESC
+    </select>
+
     <select id="getRevision" resultType="java.lang.Long">
         SELECT revision
         FROM resumes

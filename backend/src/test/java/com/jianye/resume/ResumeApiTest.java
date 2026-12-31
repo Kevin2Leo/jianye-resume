@@ -1241,6 +1241,36 @@ class ResumeApiTest {
     }
 
     @Test
+    @DisplayName("列表摘要仅包含本人的搜索与展示字段，并随保存和回收站状态更新")
+    void summariesTrackCurrentRevisionWithoutBody() throws Exception {
+        String list = "/resumes?view=summary";
+        try (var owner = new Browser(); var other = new Browser()) {
+            assertEquals(401, owner.send(list, null).statusCode());
+            owner.signUp(phone);
+            other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
+            String path = "/resumes/" + id;
+            String body = change(0, false)
+                    .replace("\"email\":\"\"", "\"email\":\"resume@example.org\"")
+                    .replace("\"phone\":\"\"", "\"phone\":\"13900000001\"")
+                    .replace("\"note\":\"\"", "\"note\":\"待投递\"")
+                    .replace("\"photo\":\"\"", "\"photo\":\"/sample.png\"");
+            assertEquals(200, owner.send(path, body).statusCode());
+            assertEquals("[]", other.send(list, null).body());
+            assertEquals(mapper.readTree("""
+                    [{"id":"%s","revision":1,"title":"开发工程师","note":"待投递","name":"示例",
+                      "phone":"13900000001","email":"resume@example.org","updated":123,"trash":false}]
+                    """.formatted(id)), mapper.readTree(owner.send(list, null).body()));
+            assertEquals(200, owner.send(path, change(1, true)).statusCode());
+            var trashed = mapper.readTree(owner.send(list, null).body()).get(0);
+            assertEquals(2, trashed.get("revision").asInt());
+            assertEquals("", trashed.get("note").asString());
+            assertTrue(trashed.get("trash").asBoolean());
+            assertEquals(200, owner.send(path, change(2, false)).statusCode());
+            assertFalse(mapper.readTree(owner.send(list, null).body()).get(0).get("trash").asBoolean());
+        }
+    }
+
+    @Test
     @DisplayName("知道其他用户的简历标识也不能读取或修改简历")
     void accountsAreIsolatedEvenWhenIdsAreKnown() throws Exception {
         try (var owner = new Browser(); var other = new Browser(); var returning = new Browser()) {
@@ -1277,6 +1307,8 @@ class ResumeApiTest {
             assertTrue(owner.session().contains("\"legacyCount\":1"));
             assertEquals("{\"count\":1}", owner.send("/auth/legacy", "").body());
             assertEquals(200, owner.send("/resumes/" + id, null).statusCode());
+            assertEquals("开发工程师", mapper.readTree(owner.send("/resumes?view=summary", null).body())
+                    .get(0).get("title").asString());
             other.signUp(Long.toString(PHONE_SEQUENCE.incrementAndGet()));
             assertEquals("{\"count\":0}", other.send("/auth/legacy", "").body());
             assertEquals("[]", other.send("/resumes", null).body());

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.jianye.resume.dto.ResumeIndexDTO;
+import com.jianye.resume.dto.ResumeSummaryDTO;
 import com.jianye.resume.dto.SaveResumeDTO;
 import com.jianye.resume.security.LoginUser;
 import com.jianye.resume.service.ResumeService;
@@ -69,6 +70,17 @@ public class ResumeController {
     @GetMapping
     public List<ResumeIndexDTO> listResumes(@AuthenticationPrincipal LoginUser user) {
         return resumeService.listResumes(user.getId());
+    }
+
+    /**
+     * 返回简历摘要，未指定视图的旧客户端继续使用原有版本索引。
+     *
+     * @param user 当前认证主体
+     * @return 当前账号的简历和回收站摘要
+     */
+    @GetMapping(params = "view=summary")
+    public List<ResumeSummaryDTO> listSummaries(@AuthenticationPrincipal LoginUser user) {
+        return resumeService.listSummaries(user.getId());
     }
 
     /**

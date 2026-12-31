@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.jianye.resume.dto.ResumeDocumentDTO;
 import com.jianye.resume.dto.ResumeIndexDTO;
+import com.jianye.resume.dto.ResumeSummaryDTO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.vo.ResumeSnapshotVO;
 
@@ -23,6 +24,14 @@ public interface ResumeService {
      * @return 按保存时间倒序排列的简历索引
      */
     List<ResumeIndexDTO> listResumes(UUID ownerId);
+
+    /**
+     * 查询列表展示和搜索所需的字段，不加载简历正文。
+     *
+     * @param ownerId 当前账号标识
+     * @return 当前账号下按保存时间倒序排列的摘要
+     */
+    List<ResumeSummaryDTO> listSummaries(UUID ownerId);
 
     /**
      * 读取同一版本的简历正文和版本号。

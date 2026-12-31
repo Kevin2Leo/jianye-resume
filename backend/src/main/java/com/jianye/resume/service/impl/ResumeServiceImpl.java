@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.jianye.resume.cache.ResumeCache;
 import com.jianye.resume.dto.ResumeDocumentDTO;
 import com.jianye.resume.dto.ResumeIndexDTO;
+import com.jianye.resume.dto.ResumeSummaryDTO;
 import com.jianye.resume.exception.BusinessException;
 import com.jianye.resume.mapper.ResumeMapper;
 import com.jianye.resume.service.ResumeService;
@@ -57,6 +58,12 @@ public class ResumeServiceImpl implements ResumeService {
     @Override
     public List<ResumeIndexDTO> listResumes(UUID ownerId) {
         return resumeMapper.listByOwner(ownerId.toString());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<ResumeSummaryDTO> listSummaries(UUID ownerId) {
+        return resumeMapper.listSummariesByOwner(ownerId.toString());
     }
 
     /** {@inheritDoc} */

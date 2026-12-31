@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.jianye.resume.dto.ResumeIndexDTO;
+import com.jianye.resume.dto.ResumeSummaryDTO;
 import org.apache.ibatis.annotations.Param;
 
 /**
@@ -29,6 +30,14 @@ public interface ResumeMapper {
      * @return 简历标识与版本列表
      */
     List<ResumeIndexDTO> listByOwner(@Param("ownerId") String ownerId);
+
+    /**
+     * 从已存储的摘要列读取当前账号的列表，避免逐份查询正文。
+     *
+     * @param ownerId 已认证的账号标识
+     * @return 包含回收站的简历摘要
+     */
+    List<ResumeSummaryDTO> listSummariesByOwner(@Param("ownerId") String ownerId);
 
     /**
      * 同时校验简历归属并取回最新版本。
