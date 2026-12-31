@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useSyncExternalStore } from 'react';
+import React, { useCallback, useState, useRef, useEffect, useSyncExternalStore } from 'react';
 import {
   FolderOpen,
   ChevronRight,
@@ -111,7 +111,7 @@ export function App({ store, session, endSession }) {
   }, [doc, library, step]);
 
   /** @type {SelectSection} */
-  const select = (id) => {
+  const select = useCallback((id) => {
     setMode('内容');
     setOpen(id);
 
@@ -123,7 +123,7 @@ export function App({ store, session, endSession }) {
           ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
     }
-  };
+  }, []);
   const handlePrint = () => {
     const { title } = document;
     try {
