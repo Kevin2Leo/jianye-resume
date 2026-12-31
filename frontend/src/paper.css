@@ -279,6 +279,10 @@
   .paper {
     transform: scale(0.999) !important;
   }
+  /* 让带定位的项目符号和普通标题按片段顺序绘制，避免复制 PDF 时正文跑到下一条经历之后。 */
+  .paper > div {
+    position: relative;
+  }
   .editable:hover {
     background: none;
   }
