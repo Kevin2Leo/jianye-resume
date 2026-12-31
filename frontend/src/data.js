@@ -1,4 +1,5 @@
 import { exceedsDocumentLimit } from './resume-payload.js';
+import { readExperiences, readHeading, readProfile } from './resume-text.js';
 
 /** @import { Resume, ResumeItem, ResumeSection, ResumeListItem } from './types' */
 
@@ -313,54 +314,77 @@ export function parseBackup(raw) {
 }
 
 /**
- * 根据常用标题分段，保留第一个标题之前的文字，便于用户复核自动提取结果。
- * @param {string} text 文件中提取的纯文本。
+ * 将不同格式提取的行转为可编辑模块。个人资料只提取一次，未匹配的内容留在原处。
+ * @param {string} text 文件中提取的纯文本，制表符表示列边界。
  * @param {string} title 去掉扩展名后的文件名。
- * @returns {Resume} 包含已识别的联系方式与模块的新简历。
+ * @returns {Resume} 已分段的新简历。
+ * @throws {Error} 无可读文字或超出简历字段容量。
  */
 export function parseText(text, title) {
-  if (!text.trim()) {
-    throw new Error('未提取到文字，扫描件请先转成文字版');
-  }
   if (text.length > 60000) {
     throw new Error('简历文字超过 6 万字，请精简后导入');
   }
   const doc = create();
   doc.title = title.trim().slice(0, 100) || doc.title;
-  doc.basic.phone = text.match(/1[3-9]\d[ -]?\d{4}[ -]?\d{4}/)?.[0] || '';
-  doc.basic.email = text.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0].slice(0, 100) || '';
-  doc.basic.name = text.match(/姓\s*名\s*[:：]?\s*([\u4e00-\u9fa5]{2,5})/)?.[1] || '';
-  doc.basic.role =
-    text
-      .match(/求职意向\s*[:：]?\s*([^\n|]+)/)?.[1]
-      .trim()
-      .slice(0, 100) || '';
   doc.sections = [];
-  let current = section('custom', undefined, '个人信息');
-  for (const line of text
-    .split(/\r?\n/)
-    .map((value) => value.trim())
-    .filter(Boolean)) {
-    const heading = line
-      .replace(/[\s:：]/g, '')
-      .replace('教育经历', '教育背景')
-      .replace('工作经验', '工作经历');
-    const type = Object.keys(SECTION_TYPES).find((key) => SECTION_TYPES[key][0] === heading);
-    if (type) {
-      if (current.items[0].text) {
-        doc.sections.push(current);
-      }
-      current = section(type);
+  let type = 'basic';
+  let lines = [];
+
+  function appendSection() {
+    if (!lines.length) {
+      return;
+    }
+    let content = lines;
+    if (type === 'basic') {
+      const profile = readProfile(lines, doc.basic);
+      doc.basic = profile.basic;
+      content = profile.remaining;
+    }
+    lines = [];
+    if (!content.length) {
+      return;
+    }
+    const structured = SECTION_TYPES[type]?.length > 1;
+    const items = structured
+      ? readExperiences(content).map((item) => entry(item.title, item.role, item.period, item.text))
+      : [entry('', '', '', content.join('\n'))];
+    if (items.length > MAX_ITEMS) {
+      throw new Error('单个模块超过 200 条经历，请精简后导入');
+    }
+    if (doc.sections.length >= MAX_SECTIONS) {
+      throw new Error('简历模块超过 200 个，请精简后导入');
+    }
+    if (type === 'basic') {
+      doc.sections.push(section('custom', items, '个人信息'));
     } else {
-      const item = current.items[0];
-      item.text += `${item.text ? '\n' : ''}${line}`;
+      doc.sections.push(section(type, items));
     }
   }
-  if (current.items[0].text) {
-    doc.sections.push(current);
+
+  for (const raw of text.split(/\r\n?|\n|\f/)) {
+    const line = raw
+      .replace(/[\u200b\ufeff]/g, '')
+      .replace(/[\u00a0\u3000]/g, ' ')
+      .trim();
+    if (!line) {
+      continue;
+    }
+    const heading = readHeading(line);
+    if (!heading) {
+      lines.push(line);
+      continue;
+    }
+    if (type !== heading.type) {
+      appendSection();
+      type = heading.type;
+    }
+    if (heading.rest) {
+      lines.push(heading.rest);
+    }
   }
-  if (doc.sections.length > MAX_SECTIONS) {
-    throw new Error('简历模块超过 200 个，请精简后导入');
+  appendSection();
+  if (!doc.sections.length && !Object.values(doc.basic).some(Boolean)) {
+    throw new Error('未提取到文字，扫描件请先转成文字版');
   }
   return doc;
 }

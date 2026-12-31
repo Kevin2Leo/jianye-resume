@@ -43,8 +43,13 @@ test('从纯文本中识别联系方式和模块标题', () => {
   );
   assert.equal(doc.basic.email, 'lin@example.com');
   assert.equal(doc.basic.name, '林知夏');
-  assert.equal(doc.sections[1].type, 'education');
-  assert.equal(doc.sections[2].items[0].text, '某公司');
+  // 已映射到基本信息的姓名、邮箱不应在预览中再生成一份个人信息模块。
+  assert.deepEqual(
+    doc.sections.map(({ type }) => type),
+    ['education', 'work'],
+  );
+  assert.equal(doc.sections[0].items[0].text, '某大学');
+  assert.equal(doc.sections[1].items[0].text, '某公司');
   assert.throws(() => parseText('  ', '空白简历'));
 });
 
