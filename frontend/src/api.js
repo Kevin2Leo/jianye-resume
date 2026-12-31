@@ -267,7 +267,7 @@ export const claimLegacy = (session) => request('/auth/legacy', { method: 'POST'
  */
 export function resumeApi(session, signal) {
   return {
-    list: () => request('/resumes', { session, signal }),
+    list: () => request('/resumes?view=summary', { session, signal }),
     read: (id) => request(`/resumes/${id}`, { session, signal }),
     save: (document, baseRevision) =>
       request(`/resumes/${document.id}`, {

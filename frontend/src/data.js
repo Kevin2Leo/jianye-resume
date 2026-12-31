@@ -1,6 +1,6 @@
 import { exceedsDocumentLimit } from './resume-payload.js';
 
-/** @import { Resume, ResumeItem, ResumeSection } from './types' */
+/** @import { Resume, ResumeItem, ResumeSection, ResumeListItem } from './types' */
 
 /** 编辑控件和导入校验共用数字范围，与后端 ResumeDocumentDTO 保持一致。 */
 export const STYLE_LIMITS = {
@@ -183,10 +183,10 @@ export function reorder(items, from, to) {
 
 /**
  * 仅在指定列表内搜索，先筛选再排序，避免改变共享快照中的简历顺序。
- * @param {Resume[]} docs 当前账号的简历。
+ * @param {ResumeListItem[]} docs 当前账号的简历摘要和本地草稿。
  * @param {boolean} trash 是否仅查找回收站。
  * @param {string} query 不区分大小写的关键字。
- * @returns {Resume[]} 按最近编辑时间降序排列的匹配项。
+ * @returns {ResumeListItem[]} 按最近编辑时间降序排列的匹配项。
  */
 export function filterResumes(docs, trash, query) {
   const keyword = query.trim().toLowerCase();

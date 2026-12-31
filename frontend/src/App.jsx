@@ -37,6 +37,7 @@ const panels = [
  * @param {WorkspaceProps} props 会话、简历存储和退出回调。
  */
 export function App({ store, session, endSession }) {
+  const workspace = useSyncExternalStore(store.subscribe, store.snapshot);
   const {
     docs,
     current,
@@ -47,10 +48,11 @@ export function App({ store, session, endSession }) {
     status,
     localSaved,
     conflict,
-  } = useSyncExternalStore(store.subscribe, store.snapshot);
+  } = workspace;
   const setDocs = store.updateDocs;
   const doc = docs.find((item) => item.id === current && !item.trash);
   const library = !doc || Boolean(showLibrary);
+  const canReturn = library && workspace.items.some((item) => item.id === current && !item.trash);
   const setLibrary = (visible) => store.remember(current, visible);
   const [mode, setMode] = useState('内容');
   const [open, setOpen] = useState('basic');
@@ -243,8 +245,19 @@ export function App({ store, session, endSession }) {
             {syncStatus}
           </>
         )}
-        {library && doc && (
-          <button type="button" className="outline" onClick={() => setLibrary(false)}>
+        {canReturn && (
+          <button
+            type="button"
+            className="outline"
+            onClick={async () => {
+              const loaded = await store.loadDocument(current);
+              if (!loaded || loaded.trash) {
+                notify('简历暂时无法打开，请刷新列表后重试');
+              } else if (store.snapshot().current === current) {
+                setLibrary(false);
+              }
+            }}
+          >
             返回编辑
           </button>
         )}
@@ -269,7 +282,8 @@ export function App({ store, session, endSession }) {
       )}
       {library ? (
         <Library
-          docs={docs}
+          docs={workspace.items}
+          loadDocument={store.loadDocument}
           setDocs={setDocs}
           noteId={noteId}
           editNote={store.editNote}

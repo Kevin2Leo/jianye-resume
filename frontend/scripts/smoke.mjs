@@ -112,12 +112,15 @@ for (const trash of [true, false]) {
   await first.sync();
   const other = await start(a);
   const state = other.snapshot();
-  assert.equal(state.docs.length, 1);
-  assert.equal(state.docs[0].id, original.id);
-  assert.equal(state.docs[0].title, '集成测试 📝');
-  assert.equal(state.docs[0].trash, trash);
-  assert.deepEqual(parseBackup(JSON.stringify(state.docs[0])).style, original.style);
-  assert.equal(state.docs[0].sections[1].items[0].text, original.sections[1].items[0].text);
+  assert.equal(state.items.length, 1);
+  assert.equal(state.docs.length, 0);
+  assert.equal(state.items[0].id, original.id);
+  assert.equal(state.items[0].title, '集成测试 📝');
+  assert.equal(state.items[0].note, '保存测试');
+  assert.equal(state.items[0].trash, trash);
+  const full = await other.loadDocument(original.id);
+  assert.deepEqual(parseBackup(JSON.stringify(full)).style, original.style);
+  assert.equal(full.sections[1].items[0].text, original.sections[1].items[0].text);
   await start(a);
 }
 await signOut(a);

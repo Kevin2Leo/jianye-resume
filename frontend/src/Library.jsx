@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Upload,
@@ -15,7 +15,7 @@ import { create, uid, filterResumes } from './data.js';
 import { IconButton } from './IconButton.jsx';
 import { readFile } from './import.js';
 
-/** @import { Resume, LibraryStore, ChooseResume, Notify } from './types' */
+/** @import { Resume, ResumeListItem, LibraryStore, ChooseResume, Notify } from './types' */
 
 /**
  * 生成本地 JSON 备份，给浏览器留出启动下载的时间后释放地址。
@@ -33,7 +33,8 @@ function backup(doc) {
 
 /**
  * @param {{
- *   docs: Resume[],
+ *   docs: ResumeListItem[],
+ *   loadDocument: LibraryStore['loadDocument'],
  *   setDocs: LibraryStore['updateDocs'],
  *   noteId: string,
  *   editNote: LibraryStore['editNote'],
@@ -42,12 +43,52 @@ function backup(doc) {
  *   notify: Notify
  * }} props 简历列表和操作。
  */
-export function Library({ docs, setDocs, noteId, editNote, issues, choose, notify }) {
+export function Library({ docs, loadDocument, setDocs, noteId, editNote, issues, choose, notify }) {
   const [trash, setTrash] = useState(false);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState('');
+  const request = useRef(0);
   const input = useRef(null);
   const list = useMemo(() => filterResumes(docs, trash, query), [docs, trash, query]);
+
+  // 离开列表或发起下一次操作后，迟到的正文只能进入缓存，不能切走当前页面。
+  useEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
+
+  /**
+   * 所有需要正文的操作都走同一个入口，避免把只有搜索字段的摘要保存为完整简历。
+   * @param {ResumeListItem} item 被点击的列表项。
+   * @param {(doc: Resume) => void} action 成功读取后执行的操作。
+   */
+  async function withDocument(item, action) {
+    if (busy) {
+      return;
+    }
+    const token = ++request.current;
+    setLoading(item.id);
+    try {
+      const doc = await loadDocument(item.id);
+      if (request.current !== token) {
+        return;
+      }
+      if (!doc) {
+        notify('简历读取失败，请重试');
+      } else if (Boolean(doc.trash) !== trash) {
+        notify('简历的回收站状态已更新，请重新选择');
+      } else {
+        action(doc);
+      }
+    } finally {
+      if (request.current === token) {
+        setLoading('');
+      }
+    }
+  }
 
   const handleImport = async (event) => {
     const { target } = event;
@@ -56,6 +97,8 @@ export function Library({ docs, setDocs, noteId, editNote, issues, choose, notif
     if (!file) {
       return;
     }
+    request.current++;
+    setLoading('');
     setBusy(true);
     try {
       const doc = await readFile(file);
@@ -93,6 +136,8 @@ export function Library({ docs, setDocs, noteId, editNote, issues, choose, notif
             type="button"
             className="outline"
             onClick={() => {
+              request.current++;
+              setLoading('');
               setTrash(!trash);
               setQuery('');
               editNote('');
@@ -160,9 +205,10 @@ export function Library({ docs, setDocs, noteId, editNote, issues, choose, notif
             <div className="row">
               <FileText className="doc-icon" size={24} />
               <div className="file-name">
-                <button type="button" disabled={trash} onClick={() => choose(resume)}>
+                <button type="button" disabled={trash} onClick={() => withDocument(resume, choose)}>
                   {resume.title}
                 </button>
+                {loading === resume.id && <small role="status">正在读取简历…</small>}
                 <small>
                   {resume.basic.name || '未填写姓名'} ·{' '}
                   {new Date(resume.updated).toLocaleDateString()} 更新{' '}
@@ -174,10 +220,12 @@ export function Library({ docs, setDocs, noteId, editNote, issues, choose, notif
                 <button
                   type="button"
                   className="outline"
-                  onClick={() => {
-                    patch(resume, { trash: false });
-                    notify('已恢复到我的简历');
-                  }}
+                  onClick={() =>
+                    withDocument(resume, (doc) => {
+                      patch(doc, { trash: false });
+                      notify('已恢复到我的简历');
+                    })
+                  }
                 >
                   <ArchiveRestore />
                   恢复
@@ -187,37 +235,51 @@ export function Library({ docs, setDocs, noteId, editNote, issues, choose, notif
                   <IconButton
                     icon={StickyNote}
                     label="备注"
-                    onClick={() => editNote(noteId === resume.id ? '' : resume.id)}
+                    onClick={() => {
+                      if (noteId === resume.id) {
+                        editNote('');
+                      } else {
+                        withDocument(resume, (doc) => editNote(doc.id));
+                      }
+                    }}
                   />
                   <IconButton
                     icon={Copy}
                     label="复制"
                     onClick={() =>
-                      choose(
-                        {
-                          ...resume,
-                          id: uid(),
-                          title: `${resume.title.slice(0, 95)} - 副本`,
-                          updated: Date.now(),
-                        },
-                        true,
-                      )
+                      withDocument(resume, (doc) => {
+                        choose(
+                          {
+                            ...doc,
+                            id: uid(),
+                            title: `${doc.title.slice(0, 95)} - 副本`,
+                            updated: Date.now(),
+                          },
+                          true,
+                        );
+                      })
                     }
                   />
                   <IconButton
                     icon={Download}
                     label="下载 JSON 备份"
-                    onClick={() => backup(resume)}
+                    onClick={() => withDocument(resume, backup)}
                   />
                   <IconButton
                     icon={Trash2}
                     label="移入回收站"
-                    onClick={() => {
-                      patch(resume, { trash: true });
-                      notify('已移入回收站，可随时恢复');
-                    }}
+                    onClick={() =>
+                      withDocument(resume, (doc) => {
+                        patch(doc, { trash: true });
+                        notify('已移入回收站，可随时恢复');
+                      })
+                    }
                   />
-                  <button type="button" className="outline" onClick={() => choose(resume)}>
+                  <button
+                    type="button"
+                    className="outline"
+                    onClick={() => withDocument(resume, choose)}
+                  >
                     编辑
                   </button>
                 </>
