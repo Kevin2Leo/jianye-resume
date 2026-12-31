@@ -109,9 +109,25 @@ export interface WorkspaceProps {
   endSession: EndSession;
 }
 
-/** 同步时先比对版本索引，只向服务器请求发生变化的简历正文。 */
+/** 列表不包含排版、经历和照片。摘要不能作为可编辑正文提交。 */
+export type ResumeListItem = Pick<Resume, 'id' | 'title' | 'note' | 'basic' | 'updated' | 'trash'>;
+export interface ResumeIndex {
+  id: string;
+  revision: number;
+}
+export interface ResumeSummary extends ResumeIndex {
+  title: string;
+  note: string;
+  name: string;
+  phone: string;
+  email: string;
+  updated: number;
+  trash: boolean;
+}
+
+/** 旧服务仅返回版本索引时仍能读取正文。 */
 export interface ResumeApi {
-  list: () => Promise<Array<{ id: string; revision: number }>>;
+  list: () => Promise<Array<ResumeIndex | ResumeSummary>>;
   read: (id: string) => Promise<{ document: Resume; revision: number }>;
   save: (document: Resume, baseRevision: number) => Promise<{ revision: number }>;
 }

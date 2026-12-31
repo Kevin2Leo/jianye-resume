@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create } from '../src/data.js';
+import { create, filterResumes } from '../src/data.js';
 import { createLibrary } from '../src/resumes.js';
 
 function memory(initial = {}) {
@@ -32,6 +32,146 @@ async function withDocument(storage, server) {
   await lib.sync();
   return lib;
 }
+
+/** 模拟摘要接口，返回值不带照片、模块和排版数据。 */
+function summaryServer(docs) {
+  const server = mockServer();
+  const reads = [];
+  docs.forEach((document) => server.rows.set(document.id, { document, revision: 1 }));
+  const { read } = server;
+  server.list = async () => {
+    return Array.from(server.rows.values(), ({ document, revision }) => {
+      const { id, title, note, updated, trash = false, basic } = document;
+      const { name, phone, email } = basic;
+      return { id, revision, title, note, updated, trash, name, phone, email };
+    });
+  };
+  server.read = (id) => {
+    reads.push(id);
+    return read(id);
+  };
+  return { server, reads };
+}
+
+test('首屏列表、搜索和回收站均只使用摘要，打开同一份简历复用请求及已加载版本', async () => {
+  const docs = Array.from({ length: 20 }, (_, index) => ({
+    ...create(true),
+    title: `简历 ${index}`,
+    note: `投递备注 ${index}`,
+    trash: index >= 18,
+  }));
+  const { server, reads } = summaryServer(docs);
+  const lib = createLibrary(memory(), server, 'first');
+  await lib.sync();
+  const { items } = lib.snapshot();
+  assert.equal(items.length, 20);
+  assert.equal(lib.snapshot().docs.length, 0);
+  assert.equal(items[0].basic.photo, undefined);
+  assert.equal(filterResumes(items, false, '投递备注 17')[0].id, docs[17].id);
+  assert.equal(filterResumes(items, true, 'LINZX@')[0].trash, true);
+  assert.deepEqual(reads, []);
+  const { id } = docs[7];
+  const [opened, same] = await Promise.all([lib.loadDocument(id), lib.loadDocument(id)]);
+  assert.equal(opened, same);
+  assert.deepEqual(opened, docs[7]);
+  await lib.loadDocument(id);
+  await lib.refresh();
+  assert.deepEqual(reads, [id]);
+});
+
+test('重新打开编辑页只读取当前正文，后台的其他简历发生变化仅更新摘要', async () => {
+  const first = create(true);
+  const other = create();
+  const { server, reads } = summaryServer([first, other]);
+  const storage = memory();
+  const lib = createLibrary(storage, server, 'first');
+  lib.remember(first.id, false);
+  lib.dispose();
+  const restored = createLibrary(storage, server, 'first');
+  await restored.sync();
+  assert.deepEqual(reads, [first.id]);
+  await server.save({ ...other, title: '另一台设备' }, 1);
+  await server.save({ ...first, title: '更新当前简历' }, 1);
+  await restored.refresh();
+  assert.deepEqual(reads, [first.id, first.id]);
+  assert.equal(restored.snapshot().docs[0].title, '更新当前简历');
+  assert.equal(restored.snapshot().items[1].title, '另一台设备');
+  assert.equal(restored.snapshot().historyVersion, 2);
+});
+
+test('返回列表后发现摘要版本变更，下一次打开刷新正文并保留隐藏内容', async () => {
+  const doc = create(true);
+  const { server, reads } = summaryServer([doc]);
+  const lib = createLibrary(memory(), server, 'first');
+  await lib.sync();
+  await lib.loadDocument(doc.id);
+  lib.remember(doc.id, true);
+  const updated = { ...doc, note: '外部备注', sections: doc.sections.slice(1) };
+  await server.save(updated, 1);
+  await lib.refresh();
+  assert.equal(lib.snapshot().items[0].note, '外部备注');
+  assert.equal(lib.snapshot().revisions[doc.id], 1);
+  assert.deepEqual(reads, [doc.id]);
+  assert.deepEqual(await lib.loadDocument(doc.id), updated);
+  lib.updateDocs(([full]) => [{ ...full, note: '本地备注' }]);
+  await lib.flush();
+  const saved = server.rows.get(doc.id).document;
+  assert.deepEqual(saved.sections, updated.sections);
+  assert.equal(saved.basic.photo, updated.basic.photo);
+  assert.equal(saved.note, '本地备注');
+  assert.equal(lib.snapshot().items[0].note, '本地备注');
+});
+
+test('摘要刷新不覆盖待上传草稿，发生冲突仍保留独立副本', async () => {
+  const doc = create(true);
+  const { server, reads } = summaryServer([doc]);
+  const lib = createLibrary(memory(), server, 'first');
+  await lib.sync();
+  await lib.loadDocument(doc.id);
+  lib.remember(doc.id, false);
+  lib.updateDocs(([full]) => [{ ...full, title: '本地' }]);
+  await server.save({ ...doc, title: '远端' }, 1);
+  await lib.refresh();
+  assert.equal(lib.snapshot().items[0].title, '本地');
+  assert.equal(lib.snapshot().revisions[doc.id], 1);
+  assert.equal((await lib.loadDocument(doc.id)).title, '本地');
+  assert.deepEqual(reads, [doc.id]);
+  await lib.flush();
+  assert.equal(server.rows.get(doc.id).document.title, '远端');
+  assert.equal(lib.snapshot().items.length, 2);
+  assert.equal(lib.snapshot().docs[0].title, '本地（冲突副本）');
+});
+
+test('打开失败保留摘要并允许重试，其他简历仍可正常打开', async () => {
+  const first = create();
+  const other = create();
+  const { server } = summaryServer([first, other]);
+  const lib = createLibrary(memory(), server, 'first');
+  await lib.sync();
+  const { read } = server;
+  server.read = async () => {
+    throw new Error('模拟断网');
+  };
+  assert.equal(await lib.loadDocument(first.id), undefined);
+  assert.equal(lib.snapshot().items.length, 2);
+  assert.equal(lib.snapshot().pending.length, 0);
+  server.read = read;
+  assert.deepEqual(await lib.loadDocument(other.id), other);
+  await lib.refresh();
+  assert.ok(lib.snapshot().docs.some((doc) => doc.id === first.id));
+  assert.deepEqual(await lib.loadDocument(first.id), first);
+  assert.equal(lib.snapshot().status, '已同步');
+});
+
+test('上次编辑的简历已在其他设备移入回收站，重新进入时不加载它的正文', async () => {
+  const doc = { ...create(true), trash: true };
+  const { server, reads } = summaryServer([doc]);
+  const lib = createLibrary(memory(), server, 'first');
+  lib.remember(doc.id, false);
+  await lib.sync();
+  assert.equal(lib.snapshot().items[0].trash, true);
+  assert.deepEqual(reads, []);
+});
 
 test('登录后不读取旧版匿名简历', async () => {
   const old = JSON.stringify({ docs: [create(true)] });

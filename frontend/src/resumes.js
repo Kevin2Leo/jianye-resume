@@ -1,8 +1,8 @@
 import { uid } from './data.js';
-import { mergeChanges, readChanges } from './resume-refresh.js';
+import { listItems, mergeChanges, readChanges } from './resume-refresh.js';
 import { exceedsDocumentLimit } from './resume-payload.js';
 
-/** @import { Resume, ResumeApi, LibraryState } from './types' */
+/** @import { Resume, ResumeApi, LibraryState, ResumeSummary } from './types' */
 
 const saveDelayMs = 550;
 const retryDelayMs = 30000;
@@ -11,7 +11,7 @@ const draftKey = (accountId) => `jianye.drafts.v3.${accountId}`;
 const invalidContent = '内容格式异常，请修改后再保存';
 const tooLarge = '内容超过 2 MB，请精简文字或压缩照片';
 const uploadFailed = '保存失败，稍后自动重试';
-const readFailed = '读取失败，当前显示上次保存的版本';
+const readFailed = '正文读取失败，请重试';
 
 /**
  * 服务端确认注销后仅清除对应账号在本标签页中的草稿。
@@ -73,6 +73,11 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
   }
 
   let disposed = false;
+  // 摘要的远端版本不能替代已加载正文的基准版本，否则旧正文可能覆盖更新。
+  /** @type {Map<string, ResumeSummary>} */
+  let summaries = new Map();
+  /** @type {Map<string, ReturnType<ResumeApi['read']>>} */
+  const reads = new Map();
   const saveTimers = new Map();
   /** @type {Map<string, Promise<void>>} */
   const uploads = new Map();
@@ -89,15 +94,32 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
   /** @type {Promise<void> | null} */
   let refreshing = null;
   const listeners = new Set();
-  let snapshot = {
-    ...state,
-    noteId,
-    historyVersion,
-    issues: /** @type {Record<string, string>} */ ({}),
-    status: '正在连接',
-    localSaved: writable,
-  };
+  let snapshot = createSnapshot('正在连接', writable);
   let persisted;
+
+  /** 固定本次视图对应的正文和摘要，只有列表真正读取时才合并，避免输入每个字都遍历全部简历。 */
+  function createSnapshot(status, localSaved) {
+    const data = state;
+    const rows = summaries;
+    const issues = Object.fromEntries(saveErrors);
+    for (const id of readErrors) {
+      issues[id] = readFailed;
+    }
+    /** @type {ReturnType<typeof listItems> | undefined} */
+    let items;
+    return {
+      ...data,
+      noteId,
+      historyVersion,
+      issues,
+      status,
+      localSaved,
+      get items() {
+        items ??= listItems(data, rows);
+        return items;
+      },
+    };
+  }
 
   function saveDrafts() {
     if (!writable) {
@@ -139,13 +161,9 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
     if (disposed) {
       return;
     }
-    const issues = Object.fromEntries(saveErrors);
-    for (const id of readErrors) {
-      issues[id] = readFailed;
-    }
     const localSaved = persisted === state || saveDrafts();
     persisted = localSaved ? state : undefined;
-    snapshot = { ...state, noteId, historyVersion, issues, status, localSaved };
+    snapshot = createSnapshot(status, localSaved);
     listeners.forEach((listener) => listener());
   }
 
@@ -189,25 +207,87 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
     return disposed;
   }
 
+  /** 详情按钮连点或前台刷新与打开操作碰在一起时，共用同一份读取请求。 */
+  function readOnce(id) {
+    if (!reads.has(id)) {
+      const task = server.read(id).finally(() => reads.delete(id));
+      reads.set(id, task);
+    }
+    return reads.get(id);
+  }
+
+  function mergeBodies(incoming) {
+    const previous = state;
+    state = mergeChanges(state, incoming);
+    const { current } = previous;
+    if (current && previous.revisions[current] !== state.revisions[current]) {
+      // 远端替换正文时，旧撤销栈即使简历标识相同也不能再使用。
+      historyVersion++;
+    }
+  }
+
+  /**
+   * 编辑、复制、下载和修改列表字段前必须取得完整正文。读取期间的本地草稿优先。
+   * @param {string} id 简历标识。
+   * @returns {Promise<Resume | undefined>} 读取失败或账号已切换时不执行后续操作。
+   */
+  async function loadDocument(id) {
+    if (disposed) {
+      return;
+    }
+    const cached = state.docs.find((doc) => doc.id === id);
+    const revision = summaries.get(id)?.revision ?? 0;
+    if (cached && (state.pending.includes(id) || state.revisions[id] >= revision)) {
+      return cached;
+    }
+    try {
+      const remote = await readOnce(id);
+      if (disposed) {
+        return;
+      }
+      if (
+        remote.document.id !== id ||
+        !Number.isSafeInteger(remote.revision) ||
+        remote.revision < (summaries.get(id)?.revision ?? revision)
+      ) {
+        throw new Error('未取得当前版本的简历');
+      }
+      mergeBodies([remote]);
+      readErrors.delete(id);
+      publish();
+      return state.docs.find((doc) => doc.id === id);
+    } catch (error) {
+      if (!shouldStop(error)) {
+        readErrors.add(id);
+        publish();
+      }
+    }
+  }
+
   async function pullChanges() {
     try {
-      const { incoming, failed } = await readChanges(
-        server,
+      const {
+        incoming,
+        failed,
+        summaries: nextSummaries,
+      } = await readChanges(
+        { list: () => server.list(), read: readOnce },
         () => state,
         () => disposed,
+        (id) => noteId === id || readErrors.has(id),
       );
       if (disposed) {
         return;
       }
       const hadFailures = indexFailed || readErrors.size > 0;
       const previous = state;
-      state = mergeChanges(state, incoming);
-      if (
-        previous.current &&
-        previous.revisions[previous.current] !== state.revisions[previous.current]
-      ) {
-        // 远端替换正文时，旧撤销栈即使简历标识相同也不能再使用。
-        historyVersion++;
+      const listChanged =
+        summaries.size !== nextSummaries.size ||
+        [...nextSummaries].some(([id, row]) => summaries.get(id)?.revision !== row.revision);
+      summaries = nextSummaries;
+      mergeBodies(incoming);
+      if (!summaries.size && !state.current && incoming.length) {
+        state = { ...state, current: state.docs.find((doc) => !doc.trash)?.id };
       }
       indexFailed = false;
       readErrors = new Set();
@@ -216,7 +296,7 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
           readErrors.add(id);
         }
       }
-      if (previous !== state || hadFailures || readErrors.size) {
+      if (listChanged || previous !== state || hadFailures || readErrors.size) {
         publish();
       }
     } catch (error) {
@@ -395,6 +475,7 @@ export function createLibrary(storage, server, accountId, onUnauthorized) {
       };
     },
     snapshot: () => snapshot,
+    loadDocument,
     updateDocs,
     remember(current, library) {
       noteId = '';
