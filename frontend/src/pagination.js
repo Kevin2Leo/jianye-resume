@@ -6,24 +6,40 @@ const epsilon = 0.01;
 const contentHeight = PAGE_HEIGHT - 2 * PAGE_MARGIN;
 
 /**
- * @typedef {{height:number, keep?:boolean, paragraph?:boolean}} MeasuredRow
+ * @typedef {{height:number, keep?:boolean, paragraph?:boolean, group?:string}} MeasuredRow
  * @typedef {{index:number, height:number, offset:number}} PageFragment
  */
 
 /**
- * 计算标题需要连带保留的高度，连续标题后至少跟随两行正文，短段落则整体保留。
+ * 从后向前累计连续标题和首段的最小可用高度，每个块只处理一次。
+ * 三行以内的段落整体移动，避免拆成两行加一行。更长的段落允许从两行处断开。
  * @param {MeasuredRow[]} rows 已测量的内容块。
- * @param {number} index 起始块下标。
  * @param {number} lineHeight 正文行高，单位为像素。
- * @returns {number} 尽量避免在此范围内分页。
+ * @returns {number[]} 每个块开始排版时应保留的高度。
  */
-function requiredHeight(rows, index, lineHeight) {
-  let total = rows[index].height;
-  for (let cursor = index; rows[cursor].keep && rows[cursor + 1]; cursor += 1) {
-    const next = rows[cursor + 1];
-    total += next.paragraph ? Math.min(next.height, lineHeight * 2) : next.height;
+function minimumHeights(rows, lineHeight) {
+  const minimums = new Array(rows.length);
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const { height, paragraph, keep } = rows[index];
+    if (!Number.isFinite(height) || height < 0) {
+      throw new RangeError('内容块高度必须为非负有限数');
+    }
+    let minimum = paragraph && height > 3 * lineHeight + epsilon ? 2 * lineHeight : height;
+    if (keep && rows[index + 1]) {
+      minimum += minimums[index + 1];
+      // 同一条经历可能按换行拆成多条要点，标题后也尽量保留两行。
+      const first = rows[index + 1];
+      if (
+        first.group &&
+        first.height <= lineHeight + epsilon &&
+        first.group === rows[index + 2]?.group
+      ) {
+        minimum += minimums[index + 2];
+      }
+    }
+    minimums[index] = minimum;
   }
-  return total;
+  return minimums;
 }
 
 /**
@@ -32,12 +48,14 @@ function requiredHeight(rows, index, lineHeight) {
  * @param {number} lineHeight 正文行高，单位为像素。
  * @param {boolean} hasHeader 首块是否为通栏的基本信息。
  * @returns {PageFragment[][]} 每页的片段及其在原始内容块内的偏移量。
+ * @throws {RangeError} 行高超出可用范围或块高度无效。
  */
 export function paginate(rows, lineHeight, hasHeader) {
   if (!Number.isFinite(lineHeight) || lineHeight <= 0 || lineHeight > contentHeight) {
     throw new RangeError('行高超出可用页面高度');
   }
 
+  const minimums = minimumHeights(rows, lineHeight);
   /** @type {PageFragment[][]} */
   const pages = [[]];
   let remaining = hasHeader ? PAGE_HEIGHT - PAGE_MARGIN : contentHeight;
@@ -52,17 +70,25 @@ export function paginate(rows, lineHeight, hasHeader) {
   }
 
   rows.forEach((row, index) => {
-    const fits = requiredHeight(rows, index, lineHeight) <= remaining + epsilon;
-    if (!fits && pages.at(-1).length && (!row.paragraph || remaining + epsilon < lineHeight * 2)) {
+    if (row.height === 0) {
+      return;
+    }
+    // 标题组合过高时优先保留当前块，避免为无法满足的约束反复换页。
+    const minimum = minimums[index] > contentHeight + epsilon ? row.height : minimums[index];
+    if (pages.at(-1).length && minimum > remaining + epsilon) {
       startPage();
     }
     let offset = 0;
     let { height } = row;
     while (height > remaining + epsilon) {
       // 布局引擎会返回小数像素，预留浮点误差以免恰好放下的行被挤到下一页。
-      const part = row.paragraph
+      let part = row.paragraph
         ? Math.floor((remaining + epsilon) / lineHeight) * lineHeight
         : remaining;
+      // 末页只剩一行时，从本页匀出一行，两侧各至少保留两行。
+      if (row.paragraph && part >= 3 * lineHeight && height - part < 2 * lineHeight - epsilon) {
+        part -= lineHeight;
+      }
       if (part > 0) {
         append(index, part, offset);
         offset += part;
